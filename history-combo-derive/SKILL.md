@@ -12,7 +12,7 @@ whenToUse: 用户说「历史组合」「首板历史组合」「同日首板组
 ## 一、交付方式（每次都要做）
 
 1. 本机主输出目录默认是 `~/桌面/临时文件`；可通过 `DESKTOP_DIR` 环境变量或 `--out` 参数覆盖，不使用旧机器的 Windows/OneDrive 路径。
-2. 生成 `历史组合_<YYYYMMDD>.html`（单文件，CSS 内联，无外部 JS/CSS/字体/图片依赖，不再交付 md）：
+2. 生成 `历史组合_<YYYY-MM-DD>.html`（单文件，CSS 内联，无外部 JS/CSS/字体/图片依赖，不再交付 md）：
    - 主交付：`~/桌面/临时文件`；
    - 留档：`~/.dsh/skills/history-combo-derive/pipeline/output/` 同名文件；
    - 两边内容必须一致（hash 相同）。
@@ -109,8 +109,8 @@ HTML 默认只展示一张四列表格，不再输出连板天梯、概率排序
 - 2026-11-12 精简单表基线：26 只首板、26 条组合记录；主组合 **九牧王、吉视传媒、百洋股份**，历史日 **2026-10-09**，龙头 **慈文传媒 5 板、百洋股份 5 板、新经典 4 板**；最近重演 **2026-11-09，澳洋健康、龙建股份 → 东方环宇 4 板（截至当日）**。
 - 桌面文件与 `pipeline/output` 同名 HTML hash 一致：
   ```bash
-  cmp -s "$HOME/桌面/临时文件/历史组合_<YYYYMMDD>.html" \
-    "$HOME/.dsh/skills/history-combo-derive/pipeline/output/历史组合_<YYYYMMDD>.html" \
+  cmp -s "$HOME/桌面/临时文件/历史组合_<YYYY-MM-DD>.html" \
+    "$HOME/.dsh/skills/history-combo-derive/pipeline/output/历史组合_<YYYY-MM-DD>.html" \
     && echo "hash 一致"
   ```
 

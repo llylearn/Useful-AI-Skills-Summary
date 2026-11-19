@@ -692,10 +692,11 @@ def main():
     R["all_target"] = recs_by_date[target]
 
     md = render(R)
-    title = "历史组合 · %s-%s-%s" % (target[:4], target[4:6], target[6:])
+    date_text = "%s-%s-%s" % (target[:4], target[4:6], target[6:])
+    title = "历史组合 · %s" % date_text
     html_doc = render_html(md, title)
     os.makedirs(args.out, exist_ok=True)
-    fp = os.path.join(args.out, "历史组合_%s.html" % target)
+    fp = os.path.join(args.out, "历史组合_%s.html" % date_text)
     with open(fp, "w", encoding="utf-8") as f:
         f.write(html_doc)
     # 项目目录留档

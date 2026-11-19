@@ -26,4 +26,4 @@ $PY = "$HOME\.dsh\skills\.venv\Scripts\python.exe"
 & $PY "$HOME\.dsh\skills\history-combo-derive\pipeline\derive.py" --date 20261111 --no-fetch --out "$env:TEMP\history-check"
 ```
 
-正式输出为 `历史组合_<YYYYMMDD>.html`，主输出与 `pipeline/output` 归档必须哈希一致。最新数据需要访问东方财富和同花顺；离线缓存不代表迁移当天。首板和 4 板+口径不得擅改，历史结果不是未来预测，不构成投资建议。
+正式输出为 `历史组合_<YYYY-MM-DD>.html`（日期用 `-` 连接，与对照看板一致），主输出与 `pipeline/output` 归档必须哈希一致。最新数据需要访问东方财富和同花顺；离线缓存不代表迁移当天。首板和 4 板+口径不得擅改，历史结果不是未来预测，不构成投资建议。
