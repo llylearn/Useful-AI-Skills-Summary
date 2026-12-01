@@ -1,29 +1,34 @@
-﻿# -*- coding: utf-8 -*-
-"""字母暗示 · 按当天上板股票名称的拼音首字母生成 26 字母索引表。
+# -*- coding: utf-8 -*-
+"""字母暗示 · 按当天上板股票名称的拼音首字母生成 26 字母 HTML 索引页。
 
 口径(2026-12-01 定版):
-1. 股票范围 = 当天全部上板(触板)股票,含收盘未回封;另附封至收盘子集。
+1. 股票范围 = 当天全部上板(触板)股票,含收盘未回封。
 2. 名称中「科技」「股份」整词剔除。
 3. 名称里的拉丁字母不参与统计(万科A 只算 k、w),但展示仍用全名。
 4. 剩余汉字取拼音首字母,整串转换以保留多音字读音(厦门钨业 -> xmwy)。
 5. 同一只股票里的重复字母只计一次(香飘飘 xpp -> p 只算一次)。
 6. 地域取东财 f128 / 公司资料省份,缺失留空。
+7. 列内先按连板天数分组(高板在上),未回封统一放最后(绿条分隔);
+   同一板位内按封单比 = 收盘封单额 ÷ 全天成交额 降序。
+8. 点击个股弹窗展示:板位、封单额、成交额、封单比、首封时间、地域、行业、今日领涨概念(前二)。
 
 数据来源:
-- 若有 封板时间线 的 events_<date>.json(本目录或同级 lianban-duizhao/pipeline),直接复用;
-- 否则独立取东财 getTopicZTPool + getTopicZBPool(几秒,不抓分时逐笔);
-- 未回封股票的触板高度 = 昨日连板数 + 1,昨日数据读 kaipan_history.json(可选),
-  读不到时按首板处理。
+- 封板时间线 events_<date>.json(本目录 / lianban-duizhao / seal-timeline),复用板位与收盘状态;
+- 封单额 fund、成交额 amount 取东财涨停池/炸板池原始 JSON;
+- 领涨概念:东财 F10「所属板块」中 IS_PRECISE=1 的概念板块,按板块当日涨幅取前二;
+- 地域:东财 datacenter RPT_F10_BASIC_ORGINFO 的 PROVINCE。
 
 用法:
   python letter_hint.py --date 20261201
   python letter_hint.py --date 20261201 --no-fetch
 输出:
-  <DESKTOP_DIR>/字母暗示_<YYYY-MM-DD>.xlsx,并在本目录留档一份(双端 hash 一致)
+  ~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/字母暗示_<YYYY-MM-DD>.html,
+  并在本目录留档一份(双端 hash 一致)
 """
 import argparse
 import datetime as dt
 import hashlib
+import html
 import json
 import os
 import shutil
@@ -34,28 +39,34 @@ from pathlib import Path
 
 import requests
 from pypinyin import Style, lazy_pinyin
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from openpyxl.utils import get_column_letter
 
 sys.stdout.reconfigure(encoding="utf-8")
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "seal_excel_data"
 SKILLS_ROOT = BASE.parent.parent                    # ~/.dsh/skills
 LIANBAN = SKILLS_ROOT / "lianban-duizhao" / "pipeline"
-DESKTOP = Path(os.environ.get("DESKTOP_DIR", str(Path.home() / "Desktop" / "临时文件")))
+SEAL_TIMELINE = SKILLS_ROOT / "seal-timeline" / "pipeline"
+REVIEW_ROOT = Path(os.environ.get("REVIEW_DIR",
+                                  str(Path.home() / "Documents" / "A" / "大A" / "每日复盘")))
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
-FONT_NAME = "微软雅黑"          # 统一字体,避免不同机器默认字体不同导致观感差异
 DROP_WORDS = ("科技", "股份")
 DC_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
+EMWEB = "https://emweb.securities.eastmoney.com/PC_HSF10/CoreConception/PageAjax"
+QUOTE = "https://push2.eastmoney.com/api/qt/stock/get"
 UT = "7eea3edcaed734bea9cbfc24409ed989"
 
 SESSION = requests.Session()
 SESSION.headers.update({
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                  "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-    "Referer": "https://data.eastmoney.com/",
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Referer": "https://quote.eastmoney.com/",
 })
+
+
+def review_dir(date_iso):
+    """每日复盘/<年>/<N>月/<日>/ ；date_iso 形如 2026-12-01。"""
+    year, month, day = date_iso.split("-")
+    return REVIEW_ROOT / year / f"{int(month)}月" / str(int(day))
 
 
 # ---------- 名称处理 ----------
@@ -140,16 +151,46 @@ def previous_lbs(date_iso):
 def event_cache_paths(date_compact):
     yield DATA / f"events_{date_compact}.json"
     yield LIANBAN / "seal_excel_data" / f"events_{date_compact}.json"
+    yield SEAL_TIMELINE / "seal_excel_data" / f"events_{date_compact}.json"
+
+
+def pool_cache_paths(date_compact):
+    yield DATA / f"pools_{date_compact}.json"
+    yield LIANBAN / "seal_excel_data" / f"pools_{date_compact}.json"
+    yield SEAL_TIMELINE / "seal_excel_data" / f"pools_{date_compact}.json"
+
+
+def load_pool_meta(date_compact, no_fetch=False):
+    """原始涨停池/炸板池:封单额 fund、成交额 amount、行业 hybk、首封 fbt。"""
+    raw = None
+    for path in pool_cache_paths(date_compact):
+        if path.exists():
+            raw = json.loads(path.read_text("utf-8"))
+            break
+    if raw is None:
+        if no_fetch:
+            return {}
+        raw = {"zt": fetch_pool("getTopicZTPool", date_compact),
+               "zb": fetch_pool("getTopicZBPool", date_compact)}
+        DATA.mkdir(parents=True, exist_ok=True)
+        (DATA / f"pools_{date_compact}.json").write_text(
+            json.dumps(raw, ensure_ascii=False), "utf-8")
+    meta = {}
+    for key in ("zt", "zb"):
+        for item in raw.get(key) or []:
+            meta[str(item["c"])] = item
+    return meta
 
 
 def load_stocks(date_compact, no_fetch=False):
     iso = f"{date_compact[:4]}-{date_compact[4:6]}-{date_compact[6:]}"
+    meta = load_pool_meta(date_compact, no_fetch)
     for path in event_cache_paths(date_compact):
         if path.exists():
             ev = json.loads(path.read_text("utf-8"))
             stocks = [{"code": s["code"], "name": s["name"], "board": s["board"],
                        "closed": bool(s["closed"])} for s in ev["stocks"]]
-            return stocks, f"复用封板时间线缓存 {path.name}({len(stocks)} 只)"
+            return _enrich(stocks, meta), f"复用封板时间线缓存 {path.name}({len(stocks)} 只)"
     if no_fetch:
         raise SystemExit("没有 events 缓存,且指定了 --no-fetch")
 
@@ -169,8 +210,22 @@ def load_stocks(date_compact, no_fetch=False):
             lb = prev.get(code)
             board = int(lb) + 1 if lb else 1
         stocks.append({"code": code, "name": item["n"], "board": board, "closed": closed})
-    return stocks, (f"东财涨停池 {len(zt)} + 炸板池 {len(zb)}"
-                    f"(重叠 {len(set(x['c'] for x in zt) & set(x['c'] for x in zb))}),共 {len(stocks)} 只")
+    return _enrich(stocks, meta), (f"东财涨停池 {len(zt)} + 炸板池 {len(zb)}"
+                                   f"(重叠 {len(set(x['c'] for x in zt) & set(x['c'] for x in zb))}),"
+                                   f"共 {len(stocks)} 只")
+
+
+def _enrich(stocks, meta):
+    for s in stocks:
+        item = meta.get(s["code"]) or {}
+        s["fund"] = float(item.get("fund") or 0)
+        s["amount"] = float(item.get("amount") or 0)
+        s["industry"] = item.get("hybk") or ""
+        fbt = item.get("fbt")
+        s["first"] = (f"{int(fbt):06d}"[:2] + ":" + f"{int(fbt):06d}"[2:4] + ":"
+                      + f"{int(fbt):06d}"[4:]) if fbt else ""
+        s["ratio"] = (s["fund"] / s["amount"] * 100) if (s["closed"] and s["amount"] > 0) else None
+    return stocks
 
 
 def resolve_trading_date(d, no_fetch=False):
@@ -221,22 +276,10 @@ def fetch_regions(codes):
 
 
 def load_regions(date_compact, stocks, no_fetch=False):
-    iso = f"{date_compact[:4]}-{date_compact[4:6]}-{date_compact[6:]}"
     regions = {}
     cache = DATA / f"regions_{date_compact}.json"
     if cache.exists():
         regions.update(json.loads(cache.read_text("utf-8")))
-    # 对照看板抓过的地域(同日)可复用
-    extra_f = LIANBAN / "stock_extra.json"
-    if extra_f.exists():
-        try:
-            raw = json.loads(extra_f.read_text("utf-8"))
-            if raw.get("_date") in (iso, None):
-                for code, v in (raw.get("targets") or {}).items():
-                    if v.get("region") and code not in regions:
-                        regions[code] = v["region"]
-        except Exception:
-            pass
     missing = [s["code"] for s in stocks if not regions.get(s["code"])]
     if missing and not no_fetch:
         print(f"地域缺 {len(missing)} 只,datacenter 兜底")
@@ -249,101 +292,367 @@ def load_regions(date_compact, stocks, no_fetch=False):
     return regions
 
 
-# ---------- 工作簿 ----------
-THIN = Side(style="thin", color="D9E2EC")
-BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+# ---------- 领涨概念 ----------
+META = ("昨日", "涨停", "连板", "多板", "破净", "百元")
 
 
-def sheet_columns(ws, rows):
-    """26 字母横排:第1行字母、第2行只数、第3行起「名称 地域」。"""
-    for i, ch in enumerate(LETTERS):
-        c = ws.cell(1, i + 1, ch)
-        c.font = Font(name=FONT_NAME, bold=True, size=14, color="1F2937")
-        c.fill = PatternFill("solid", fgColor="E8F1FB")
-        c.alignment = Alignment(horizontal="center", vertical="center")
-        c.border = BORDER
-        ws.column_dimensions[get_column_letter(i + 1)].width = 17
-    ws.row_dimensions[1].height = 24
+def emweb_code(code):
+    """emweb F10 需要 SH/SZ 前缀(北交所不支持,调用方退回行业标签)。"""
+    return ("SH" if code[0] in "69" else "SZ") + code
 
+
+def concept_boards(code):
+    """F10 所属板块中 IS_PRECISE=1 的即东财概念板块,返回 [(board_code, name)]。"""
+    if code.startswith(("4", "8", "92")):
+        return []
+    for attempt in range(3):
+        try:
+            r = SESSION.get(EMWEB, params={"code": emweb_code(code)}, timeout=15)
+            r.raise_for_status()
+            payload = r.json()
+            break
+        except Exception:
+            if attempt == 2:
+                return []
+            time.sleep(1.2 * (attempt + 1))
+    out = []
+    for b in payload.get("ssbk") or []:
+        if str(b.get("IS_PRECISE")) != "1":
+            continue
+        name = b.get("BOARD_NAME") or ""
+        bc = str(b.get("BOARD_CODE") or "").strip()
+        if name and bc and not any(k in name for k in META):
+            out.append((bc, name))
+    return out
+
+
+def board_gains(board_codes, pause=0.28):
+    """逐板块查 stock/get 的 f170(涨跌幅×100)。push2 被限流时返回空,调用方退回涨停家数。"""
+    gains, codes = {}, sorted(board_codes)
+    for i, bc in enumerate(codes):
+        for attempt in range(3):
+            try:
+                r = SESSION.get(QUOTE, params={"secid": f"90.BK{bc.zfill(4)}",
+                                               "fields": "f12,f14,f170"}, timeout=10)
+                r.raise_for_status()
+                d = r.json().get("data") or {}
+                if d.get("f170") is not None:
+                    gains[bc] = d["f170"] / 100.0
+                break
+            except Exception:
+                if attempt == 2:
+                    break
+                time.sleep(0.8 * (attempt + 1))
+        time.sleep(pause)
+        if (i + 1) % 40 == 0:
+            print(f"  板块涨幅 {i+1}/{len(codes)},成功 {len(gains)}")
+    return gains
+
+
+def load_concepts(date_compact, stocks, no_fetch=False):
+    """返回 (concepts, metric)。
+    concepts = {code: [[概念名, 当日涨幅或 None, 今日同概念涨停家数], ...]};
+    metric   = "gain"(按当日涨幅排) | "count"(涨幅接口限流,按涨停家数排)。
+    缓存存下每只股的原始概念板块,涨幅接口恢复后重跑可直接升级,不用再抓 F10。
+    """
+    cache = DATA / f"concepts_{date_compact}.json"
+    cached = {}
+    if cache.exists():
+        try:
+            cached = json.loads(cache.read_text("utf-8"))
+        except Exception:
+            cached = {}
+    if cached.get("metric") == "gain" and cached.get("concepts"):
+        return cached["concepts"], "gain"
+
+    boards_by_code = cached.get("boards") or {}
+    if not boards_by_code:
+        if no_fetch:
+            return cached.get("concepts") or {}, cached.get("metric", "count")
+        print(f"领涨概念:F10 取 {len(stocks)} 只的所属概念板块")
+        for i, s in enumerate(stocks):
+            boards = concept_boards(s["code"])
+            if boards:
+                boards_by_code[s["code"]] = [[bc, name] for bc, name in boards]
+            if (i + 1) % 25 == 0:
+                print(f"  已取 {i+1}/{len(stocks)} 只,命中 {len(boards_by_code)}")
+            time.sleep(0.12)
+
+    counts = Counter(bc for boards in boards_by_code.values() for bc, _ in boards)
+    all_boards = set(counts) or set(cached.get("counts") or {})
+    gains, metric = dict(cached.get("gains") or {}), cached.get("metric", "count")
+
+    if not no_fetch and len(gains) < len(all_boards) * 0.5:
+        probe_codes = sorted(all_boards)[:3]
+        probe = board_gains(probe_codes, pause=0.5) if probe_codes else {}
+        if len(probe) >= 2:
+            metric = "gain"
+            gains.update(probe)
+            rest = sorted(all_boards - set(gains))
+            print(f"板块涨幅可用,补齐其余 {len(rest)} 个概念板块")
+            gains.update(board_gains(rest))
+        elif cached.get("metric") != "gain":
+            print("  板块涨幅接口被限流,本次按「今日同概念涨停家数」排序")
+
+    concepts = {}
+    for code, boards in boards_by_code.items():
+        if metric == "gain":
+            ranked = sorted(boards, key=lambda x: (-gains.get(x[0], -999), -counts.get(x[0], 0)))
+        else:
+            ranked = sorted(boards, key=lambda x: (-counts.get(x[0], 0), x[1]))
+        concepts[code] = [[name, round(gains[bc], 2) if bc in gains else None, counts.get(bc, 0)]
+                          for bc, name in ranked[:2]]
+    if not concepts and cached.get("concepts"):
+        concepts = cached["concepts"]
+
+    DATA.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps({"date": f"{date_compact[:4]}-{date_compact[4:6]}-{date_compact[6:]}",
+                                 "metric": metric, "gains": gains, "counts": counts,
+                                 "boards": boards_by_code, "concepts": concepts},
+                                ensure_ascii=False), "utf-8")
+    print(f"  概念命中 {len(concepts)}/{len(stocks)} 只,排序口径 {metric}")
+    return concepts, metric
+
+
+# ---------- HTML ----------
+CSS = """
+*{box-sizing:border-box}
+body{margin:0;background:#F3F5F8;color:#1F2937;
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+  -webkit-font-smoothing:antialiased}
+header{padding:26px 26px 14px}
+h1{margin:0 0 6px;font-size:24px;letter-spacing:.4px}
+h1 span{font-size:14px;font-weight:500;color:#6B7280;margin-left:8px}
+.sub{font-size:12.5px;color:#6B7280;line-height:1.7}
+.sub b{color:#1F2937;font-weight:700}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:11.5px;color:#6B7280}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.dot{background:#92D050}
+.board{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));
+  gap:9px;padding:8px 26px 30px;align-items:start}
+.col{background:#fff;border:1px solid #E4E8EE;border-radius:10px;overflow:hidden;
+  box-shadow:0 1px 2px rgba(16,24,40,.04)}
+.letter{background:#E8F1FB;color:#1F2937;font-weight:800;font-size:15px;
+  text-align:center;padding:5px 0 4px;letter-spacing:1px}
+.cnt{text-align:center;font-size:10.5px;color:#8494A8;padding:2px 0 5px;
+  border-bottom:1px solid #EFF2F6}
+.grp{padding:0 6px}
+.glabel{display:flex;justify-content:space-between;align-items:center;
+  font-size:10px;font-weight:700;color:#2563EB;padding:7px 2px 3px;
+  border-bottom:1px dashed #DBE6F5;margin-bottom:2px}
+.glabel em{font-style:normal;color:#93A3B8;font-weight:600}
+.grp.first .glabel{color:#B45309}
+.it{display:flex;flex-direction:column;gap:1px;padding:4px 5px;border-radius:6px;
+  cursor:pointer;transition:background .12s}
+.it:hover{background:#F0F6FF}
+.it:focus{outline:2px solid #BFD7FF;outline-offset:-2px}
+.it .l1{display:flex;justify-content:space-between;align-items:baseline;gap:4px}
+.it .nm{font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it .rg{font-size:9.5px;color:#9AA6B6;white-space:nowrap}
+.it .l2{display:flex;justify-content:space-between;align-items:baseline;gap:4px}
+.it .rg2{font-size:9.5px;color:#9AA6B6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .rt{font-size:10px;font-weight:700;color:#C2410C;font-variant-numeric:tabular-nums;white-space:nowrap}
+.it.dead .nm{color:#9AA6B6;font-weight:600}
+.it.dead .rt{color:#B6BFCC}
+.sep{height:6px;background:#92D050;margin:4px 0 0}
+.sep+.grp .glabel{color:#4D7C0F;border-bottom-color:#DDEBC4}
+.empty{padding:14px 6px;font-size:11px;color:#B6BFCC;text-align:center}
+footer{padding:4px 26px 40px;font-size:11px;color:#93A3B8;line-height:1.8}
+.mask{position:fixed;inset:0;background:rgba(15,23,42,.42);backdrop-filter:blur(2px);
+  display:none;align-items:center;justify-content:center;padding:20px;z-index:20}
+.mask.on{display:flex}
+.dlg{background:#fff;border-radius:14px;width:min(560px,94vw);max-height:86vh;overflow:auto;
+  padding:22px 24px 20px;box-shadow:0 24px 60px rgba(15,23,42,.28);position:relative}
+.dlg .x{position:absolute;right:12px;top:10px;border:0;background:transparent;font-size:22px;
+  line-height:1;color:#9AA6B6;cursor:pointer;padding:4px 8px;border-radius:8px}
+.dlg .x:hover{background:#F1F5F9;color:#334155}
+.dlg h2{margin:0 28px 2px 0;font-size:20px}
+.dlg h2 small{font-size:12px;color:#8494A8;font-weight:500;margin-left:8px;letter-spacing:.5px}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 14px}
+.tag{font-size:11px;padding:2px 8px;border-radius:999px;background:#EEF4FF;color:#2563EB;font-weight:700}
+.tag.g{background:#EAF7E2;color:#4D7C0F}
+.tag.w{background:#F1F5F9;color:#64748B}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px;font-size:12.5px;
+  border-top:1px solid #EFF2F6;padding-top:12px}
+.kv div{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+.kv span{color:#8494A8}
+.kv b{font-variant-numeric:tabular-nums}
+.sec{margin-top:14px;font-size:12px;color:#8494A8}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.chip{font-size:12px;font-weight:700;padding:4px 10px;border-radius:8px;
+  background:#FFF3E8;color:#C2410C;border:1px solid #FFE0C5}
+.chip i{font-style:normal;font-size:10.5px;color:#9A3412;margin-left:4px;font-weight:600}
+.chip.down{background:#EEF7EC;color:#3F6212;border-color:#DCEBCF}
+.chip.down i{color:#4D7C0F}
+.chip.none{background:#F8FAFC;color:#94A3B8;border-color:#E8EDF3;font-weight:600}
+.chip.none2{background:#F4F7FB;color:#475569;border-color:#DFE7F1;font-weight:700}
+.chip.none2 i{color:#8494A8}
+@media(max-width:640px){
+  header{padding:18px 14px 10px}.board{padding:6px 12px 22px;gap:7px}
+  .dlg{padding:18px 16px 16px}.kv{grid-template-columns:1fr}
+}
+"""
+
+JS = """
+(function(){
+  var raw = document.getElementById('payload').textContent;
+  var data = JSON.parse(raw);
+  var mask = document.getElementById('mask');
+  var dlg = document.getElementById('dlg');
+  function esc(s){ var d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+  function money(v){
+    if(!v) return '—';
+    if(v >= 1e8) return (v/1e8).toFixed(2)+' 亿';
+    if(v >= 1e4) return (v/1e4).toFixed(1)+' 万';
+    return v.toFixed(0)+' 元';
+  }
+  function open(code){
+    var d = data[code]; if(!d) return;
+    var tags = '<span class="tag">'+ (d.closed ? (d.board===1?'首板':d.board+'板') : '未回封') +'</span>';
+    if(!d.closed) tags += '<span class="tag w">今日冲击 '+ d.board +' 板</span>';
+    if(d.industry) tags += '<span class="tag w">'+ esc(d.industry) +'</span>';
+    var chips = '';
+    if(d.concepts && d.concepts.length){
+      chips = d.concepts.map(function(c){
+        if(c[1] === null || c[1] === undefined){
+          return '<span class="chip none2">'+ esc(c[0]) +'<i>'+ c[2] +' 家涨停</i></span>';
+        }
+        var up = c[1] >= 0;
+        return '<span class="chip'+(up?'':' down')+'">'+ esc(c[0]) +
+               '<i>'+(up?'+':'')+c[1].toFixed(2)+'%</i></span>';
+      }).join('');
+    } else {
+      chips = '<span class="chip none">无概念数据（北交所或接口降级）</span>';
+    }
+    dlg.innerHTML =
+      '<button class="x" aria-label="关闭">×</button>'+
+      '<h2>'+ esc(d.name) +'<small>'+ esc(code) +'</small></h2>'+
+      '<div class="tags">'+ tags +'</div>'+
+      '<div class="kv">'+
+        '<div><span>收盘状态</span><b>'+ (d.closed?'封至收盘':'未回封') +'</b></div>'+
+        '<div><span>连板天数</span><b>'+ (d.closed? d.board : 0) +'</b></div>'+
+        '<div><span>首次封板</span><b>'+ (d.first || '—') +'</b></div>'+
+        '<div><span>地域</span><b>'+ (d.region || '—') +'</b></div>'+
+        '<div><span>收盘封单额</span><b>'+ money(d.fund) +'</b></div>'+
+        '<div><span>全天成交额</span><b>'+ money(d.amount) +'</b></div>'+
+        '<div><span>封单比</span><b>'+ (d.ratio==null? '—' : d.ratio.toFixed(2)+'%') +'</b></div>'+
+        '<div><span>行业</span><b>'+ (d.industry || '—') +'</b></div>'+
+      '</div>'+
+      '<div class="sec">今日领涨概念</div><div class="chips">'+ chips +'</div>';
+    mask.classList.add('on');
+    dlg.querySelector('.x').onclick = close;
+  }
+  function close(){ mask.classList.remove('on'); }
+  mask.addEventListener('click', function(e){ if(e.target === mask) close(); });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape') close(); });
+  document.querySelectorAll('.it').forEach(function(el){
+    el.addEventListener('click', function(){ open(el.dataset.k); });
+    el.addEventListener('keydown', function(e){
+      if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); open(el.dataset.k); }
+    });
+  });
+})();
+"""
+
+
+def fmt_pct(ratio):
+    return "—" if ratio is None else f"{ratio:.1f}%"
+
+
+def build_column(ch, items):
+    """一列:按板位分组,组内按封单比降序;未回封段用绿条隔开。"""
+    sealed = [r for r in items if r["closed"]]
+    dead = [r for r in items if not r["closed"]]
+    groups = {}
+    for r in sealed:
+        groups.setdefault(r["board"], []).append(r)
+    parts = [f'<section class="col" id="col-{ch}">',
+             f'<div class="letter">{ch}</div>',
+             f'<div class="cnt">{len(items)} 只</div>']
+    if not items:
+        parts.append('<div class="empty">—</div>')
+    for board in sorted(groups, reverse=True):
+        rows = sorted(groups[board], key=lambda r: (-(r["ratio"] or 0), r["name"]))
+        label = "首板" if board == 1 else f"{board}板"
+        cls = "grp first" if board == 1 else "grp"
+        parts.append(f'<div class="{cls}"><div class="glabel">{label}<em>{len(rows)}</em></div>')
+        for r in rows:
+            parts.append(_item_html(r))
+        parts.append("</div>")
+    if dead and sealed:
+        parts.append('<div class="sep"></div>')
+    if dead:
+        parts.append(f'<div class="grp"><div class="glabel">未回封<em>{len(dead)}</em></div>')
+        for r in sorted(dead, key=lambda r: (-r["board"], r["name"])):
+            parts.append(_item_html(r))
+        parts.append("</div>")
+    parts.append("</section>")
+    return "".join(parts)
+
+
+def _item_html(r):
+    region = html.escape(r["region"] or "")
+    name = html.escape(r["name"])
+    ratio = fmt_pct(r["ratio"])
+    line2 = f'<span class="rg2">{region or "—"}</span><span class="rt">{ratio}</span>'
+    cls = "it dead" if not r["closed"] else "it"
+    return (f'<div class="{cls}" data-k="{r["code"]}" tabindex="0" role="button">'
+            f'<div class="l1"><span class="nm">{name}</span></div>'
+            f'<div class="l2">{line2}</div></div>')
+
+
+def build_html(date_iso, rows, concepts, metric, ts):
     buckets = {ch: [] for ch in LETTERS}
     for r in rows:
         for ch in r["uniq"]:
             if ch in buckets:
                 buckets[ch].append(r)
-    for i, ch in enumerate(LETTERS):
-        c = ws.cell(2, i + 1, f"{len(buckets[ch])} 只")
-        c.font = Font(name=FONT_NAME, size=9, color="6B7280", italic=True)
-        c.alignment = Alignment(horizontal="center", vertical="center")
-        c.border = BORDER
+    sealed_n = sum(r["closed"] for r in rows)
+    max_board = max((r["board"] for r in rows if r["closed"]), default=0)
+    weekday = "一二三四五六日"[dt.date.fromisoformat(date_iso).weekday()]
 
-    deepest = max((len(v) for v in buckets.values()), default=0)
-    for i, ch in enumerate(LETTERS):
-        for j, r in enumerate(buckets[ch]):
-            c = ws.cell(3 + j, i + 1, f'{r["name"]} {r["region"] or "—"}')
-            c.font = Font(name=FONT_NAME, size=10, color="111827")
-            c.alignment = Alignment(horizontal="left", vertical="center")
-            c.border = BORDER
-    for row in range(3, 3 + deepest):
-        ws.row_dimensions[row].height = 18
-    ws.freeze_panes = "A3"
-
-
-def build_workbook(date_compact, rows, note):
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "字母统计"
-    ws.append(["字母", f"全部上板({len(rows)}只)", f"封至收盘({sum(r['closed'] for r in rows)}只)", "占比(全部)"])
-    all_cnt = Counter(ch for r in rows for ch in r["uniq"])
-    closed_cnt = Counter(ch for r in rows if r["closed"] for ch in r["uniq"])
-    total, closed_total = sum(all_cnt.values()), sum(closed_cnt.values())
-    for ch in LETTERS:
-        ws.append([ch, all_cnt.get(ch, 0), closed_cnt.get(ch, 0),
-                   round(all_cnt.get(ch, 0) / total * 100, 2) if total else 0])
-    ws.append(["合计", total, closed_total, 100.0])
-    for cell in ws[1]:
-        cell.font = Font(name=FONT_NAME, bold=True, size=10, color="1F2937")
-        cell.fill = PatternFill("solid", fgColor="E8F1FB")
-    for col, w in (("A", 8), ("B", 18), ("C", 18), ("D", 12)):
-        ws.column_dimensions[col].width = w
-    ws.freeze_panes = "A2"
-
-    sheet_columns(wb.create_sheet("全部上板"), rows)
-    closed_rows = [r for r in rows if r["closed"]]
-    if closed_rows:
-        sheet_columns(wb.create_sheet("封至收盘"), closed_rows)
-
-    ws4 = wb.create_sheet("明细")
-    ws4.append(["代码", "名称", "剔除「科技/股份」", "首字母(去重)", "首字母(原始)",
-                "地域", "触板高度", "收盘状态"])
-    for cell in ws4[1]:
-        cell.font = Font(name=FONT_NAME, bold=True, size=10, color="1F2937")
-        cell.fill = PatternFill("solid", fgColor="E8F1FB")
+    concept_note = ("按当日涨幅取前二" if metric == "gain"
+                    else "涨幅接口限流，本次按今日同概念涨停家数取前二")
+    payload = {}
     for r in rows:
-        ws4.append([r["code"], r["name"], r["cleaned"], r["uniq"], r["letters"],
-                    r["region"], r["board"], "封至收盘" if r["closed"] else "未回封"])
-    for col, w in (("A", 10), ("B", 14), ("C", 20), ("D", 16), ("E", 16),
-                   ("F", 10), ("G", 10), ("H", 10)):
-        ws4.column_dimensions[col].width = w
-    ws4.freeze_panes = "A2"
+        payload[r["code"]] = {
+            "name": r["name"], "region": r["region"], "board": r["board"],
+            "closed": r["closed"], "first": r["first"], "fund": r["fund"],
+            "amount": r["amount"], "ratio": r["ratio"], "industry": r["industry"],
+            "concepts": concepts.get(r["code"], []),
+        }
+    columns = "".join(build_column(ch, buckets[ch]) for ch in LETTERS)
+    payload_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
-    ws5 = wb.create_sheet("口径说明")
-    for row in [
-        ["数据日期", note["date"]],
-        ["股票范围", note["scope"]],
-        ["名称处理", "整词剔除「科技」「股份」；名称里的拉丁字母不参与统计（万科A 只算 k、w），展示仍用全名"],
-        ["字母来源", "剩余汉字取拼音首字母；整串转换以保留多音字（厦门钨业 → xmwy）"],
-        ["重复字母", "同一只股票的重复字母只计一次（香飘飘 xpp → p 只算一次）"],
-        ["列内排序", "按触板高度降序，同高度按名称升序"],
-        ["地域口径", "东财 f128 / 公司资料省份，去掉「板块」后缀；无源时显示 —"],
-        ["合计", note["total"]],
-        ["生成时间", note["ts"]],
-    ]:
-        ws5.append(row)
-    ws5.column_dimensions["A"].width = 12
-    ws5.column_dimensions["B"].width = 95
-    for cell in ws5["B"]:
-        cell.alignment = Alignment(wrap_text=True, vertical="top")
-    return wb
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>字母暗示 · {date_iso}</title>
+<style>{CSS}</style>
+</head>
+<body>
+<header>
+  <h1>字母暗示<span>{date_iso}（周{weekday}）</span></h1>
+  <div class="sub">
+    全部上板 <b>{len(rows)}</b> 只 · 封至收盘 <b>{sealed_n}</b> · 未回封 <b>{len(rows) - sealed_n}</b>
+    · 最高 <b>{max_board}</b> 板
+  </div>
+  <div class="sub">按 a–z 分列；列内先按连板天数分组（高板在上），组内按<b>封单比</b>（收盘封单额 ÷ 全天成交额）从大到小；点击个股看今日领涨概念。</div>
+  <div class="legend"><span><i class="dot"></i>绿条下方为未回封（收盘没封住，板数记 0）</span><span>封单比单位 %</span><span>共 {len(LETTERS)} 列</span></div>
+</header>
+<main class="board">{columns}</main>
+<footer>
+  数据：东财涨停池 {sealed_n} 只 + 炸板池 {len(rows) - sealed_n} 只、F10 所属概念板块（{concept_note}）、datacenter 省份。<br>
+  封单比 = 收盘封单额 ÷ 全天成交额 × 100，缺数据记 —。生成时间 {ts}。
+</footer>
+<div class="mask" id="mask"><div class="dlg" id="dlg" role="dialog" aria-modal="true"></div></div>
+<script id="payload" type="application/json">{payload_json}</script>
+<script>{JS}</script>
+</body>
+</html>
+"""
 
 
 def sha16(path):
@@ -353,7 +662,7 @@ def sha16(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", default=dt.date.today().strftime("%Y%m%d"))
-    ap.add_argument("--out", default=str(DESKTOP))
+    ap.add_argument("--out", default=None, help="主输出目录；默认 每日复盘/<年>/<N>月/<日>/")
     ap.add_argument("--no-fetch", action="store_true")
     args = ap.parse_args()
 
@@ -361,41 +670,39 @@ def main():
     iso = f"{d[:4]}-{d[4:6]}-{d[6:]}"
     stocks, scope = load_stocks(d, args.no_fetch)
     regions = load_regions(d, stocks, args.no_fetch)
+    concepts, metric = load_concepts(d, stocks, args.no_fetch)
 
     rows = []
     for s in stocks:
         cleaned = clean_name(s["name"])
         letters = to_letters(cleaned)
         rows.append({
-            "code": s["code"], "name": display_name(s["name"]), "cleaned": cleaned,
+            "code": s["code"], "name": display_name(s["name"]),
             "letters": letters, "uniq": uniq_letters(letters),
             "region": regions.get(s["code"], ""), "board": s["board"],
-            "closed": bool(s["closed"]),
+            "closed": bool(s["closed"]), "fund": s["fund"], "amount": s["amount"],
+            "ratio": s["ratio"], "industry": s["industry"], "first": s["first"],
+            "cur_board": s["board"] if s["closed"] else 0,
         })
-    rows.sort(key=lambda r: (-r["board"], r["name"]))
+    rows.sort(key=lambda r: (-r["cur_board"], -(r["ratio"] or 0), r["name"]))
 
     empty = [r["name"] for r in rows if not r["uniq"]]
     total = sum(len(r["uniq"]) for r in rows)
-    note = {
-        "date": iso,
-        "scope": f"{scope}；封至收盘 {sum(r['closed'] for r in rows)} 只、"
-                 f"未回封 {sum(not r['closed'] for r in rows)} 只",
-        "total": f"{len(rows)} 只股票、共 {total} 个「股票-字母」格（同一股票重复字母只计一次）",
-        "ts": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
-    }
-    wb = build_workbook(d, rows, note)
+    ts = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+    page = build_html(iso, rows, concepts, metric, ts)
 
-    out_dir = Path(args.out).expanduser()
+    out_dir = (Path(args.out).expanduser() if args.out else review_dir(iso)).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    name = f"字母暗示_{iso}.xlsx"
+    name = f"字母暗示_{iso}.html"
     local = BASE / name
-    wb.save(local)
+    local.write_text(page, "utf-8")
     dest = out_dir / name
-    shutil.copy(local, dest)
+    shutil.copy2(local, dest)
 
     print(scope)
     print(f"字母为空 {len(empty)} 只 {empty[:5]}")
     print(f"「股票-字母」格 {total} 个,平均 {total / len(rows):.2f} 个/只")
+    print(f"概念命中 {len(concepts)}/{len(rows)} 只")
     print(f"输出 {local}  {sha16(local)}")
     print(f"主输出 {dest}  {sha16(dest)}")
     assert sha16(local) == sha16(dest), "双端 hash 不一致"

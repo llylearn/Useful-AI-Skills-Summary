@@ -1,61 +1,38 @@
-# letter-hint
+# letter-hint：字母暗示（上板股票名称首字母 HTML 索引）
 
-## 用途
+把某个交易日所有上板（触板）股票的名字，去掉「科技」「股份」和拉丁字母后取拼音首字母，
+竖排进 **a–z 26 列**；每列按连板天数分段（高板在上、首板其次、未回封压最底并用绿条隔开），
+段内按**封单比**（收盘封单额 ÷ 全天成交额）从大到小；点个股弹窗看今日领涨概念。
 
-生成“字母暗示／名称暗示”Excel：把当天上板（触板）股票的股票名按拼音首字母归到 a–z 26 列，
-第 1 行 26 字母、第 2 行只数、第 3 行起每列列「个股名称 + 地域」（如 `吉大正元 吉林`）。
-附字母只数统计、封至收盘子表、逐股明细与口径说明，共 5 张表。
+产出是**单文件 HTML**：CSS/JS 内联，数据内嵌，双击就能开，不联网。
 
-## 口径（2026-12-01 定版）
+## 从哪来的
 
-- 股票范围 = 当天全部上板股票（涨停池 ∪ 炸板池，含收盘未回封）；另附封至收盘子表。
-- 名称整词剔除「科技」「股份」。
-- **名称里的拉丁字母不统计**（万科A 只算 `k`、`w`），但展示仍写全名。
-- 剩余汉字取拼音首字母，整串转换保留多音字（厦门钨业 → `xmwy`）。
-- **同一只股票重复字母只计一次**（香飘飘 `xpp` → p 列只 1 只、统计 p=1）。
-- 地域取东财 f128／公司资料省份，缺失显示 `—`，不编造。
-- 列内按触板高度降序、名称升序。
+来自 `~/Documents/A/Useful-AI-Skills-Summary`（2026-12-01 快照）的 `letter-hint` 技能。
+最初是 Excel（5 张表），2026-12-01 按要求改为 HTML，只保留原「全部上板」表的版面，
+排序改为「连板天数 → 封单比」，并新增点击弹窗展示领涨概念。
 
-## 目录与依赖
+## 跑
 
-```text
-letter-hint/
-├── SKILL.md                 # 完整口径、样式规格、坑与验收锚点
-├── README.md
-├── 使用说明.md
-├── pipeline/
-│   ├── letter_hint.py       # 唯一脚本，样式常量都在里面
-│   └── requirements.txt     # requests / pypinyin / openpyxl
-└── examples/
-    └── 字母暗示_2026-12-01.xlsx
+```bash
+cd ~/.dsh/skills/letter-hint/pipeline
+~/.dsh/skills/.venv/bin/python letter_hint.py                     # 今天
+~/.dsh/skills/.venv/bin/python letter_hint.py --date 20261201
+~/.dsh/skills/.venv/bin/python letter_hint.py --date 20261201 --no-fetch   # 离线重建
 ```
 
-## 一键执行
+依赖：Python 3.8+、`requests`、`pypinyin`（`pipeline/requirements.txt`，装在共享 `~/.dsh/skills/.venv`）。
 
-```powershell
-Set-Location "$HOME\.dsh\skills\letter-hint\pipeline"
-$PY = "$HOME\.dsh\skills\.venv\Scripts\python.exe"
-$env:DESKTOP_DIR = "<你的输出目录>"
-& $PY letter_hint.py --date 20261201     # 指定交易日
-& $PY letter_hint.py                     # 默认今天，非交易日自动回退最近交易日
-```
+## 产物
 
-成品：`字母暗示_<YYYY-MM-DD>.xlsx`，输出到 `DESKTOP_DIR` 并在 `pipeline/` 留档，双端 hash 一致。
+- `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/字母暗示_<YYYY-MM-DD>.html`（主输出）
+- `pipeline/字母暗示_<YYYY-MM-DD>.html`（留档，双端 hash 一致）
+- `pipeline/seal_excel_data/`：`events_*` / `pools_*` / `concepts_*` / `regions_*` 缓存
 
-## 数据来源
+## 数据
 
-1. 封板时间线的 `events_<date>.json`（本目录或同级 `lianban-duizhao/pipeline/seal_excel_data/`）——
-   含触板高度与收盘状态，优先复用；
-2. 没有缓存时直接取东财 `getTopicZTPool` + `getTopicZBPool`（几秒，不抓分时逐笔）；
-3. 地域：`lianban-duizhao/pipeline/stock_extra.json`（同日）优先，缺的走东财 datacenter
-   `RPT_F10_BASIC_ORGINFO` 的 `PROVINCE` 并缓存。
+涨停池+炸板池（板位、封单额、成交额、行业、首封）→ 拼音首字母；F10 概念板块按当日涨幅取前二；
+datacenter 省份。push2 涨幅接口被限流时自动降级为「今日同概念涨停家数」，chip 显示 `N 家涨停`，
+下次重跑会自动重试涨幅并升级成 `+x.xx%`。
 
-最近交易日基线：2026-12-01 上板 103 只（封至收盘 65／未回封 38），「股票-字母」格 325 个。
-
-## 样式
-
-Excel 样式完全由 `letter_hint.py` 的常量决定：统一 `微软雅黑`、表头 14pt/加粗/填充 `#E8F1FB`、
-只数行 9pt 斜体 `#6B7280`、个股行 10pt `#111827`、列宽 17、行高 24/18、细边框 `#D9E2EC`、
-冻结 `A3`。换机器只要有 Python + openpyxl，产出外观一致，细节见 `SKILL.md`「样式规格」。
-
-仅为公开行情数据整理，不构成投资建议。
+完整口径与验收见 `SKILL.md`。
