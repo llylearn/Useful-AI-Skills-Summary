@@ -15,6 +15,7 @@ EXPECTED = {
     "weekly-report",
     "history-combo-derive",
     "lianban-duizhao",
+    "letter-hint",
 }
 REQUIRED = {
     "dsh-tui-guide": ["configuration.md", "user-guide.md"],
@@ -29,10 +30,15 @@ REQUIRED = {
     "lianban-duizhao": [
         "使用说明.md", "pipeline/fetch_kaipan.py", "pipeline/fetch_current.py",
         "pipeline/fetch_kaipan_detail.py", "pipeline/fetch_concepts.py",
+        "pipeline/fill_profile_dc.py",
         "pipeline/compare_section.py", "pipeline/build.py", "pipeline/check.py",
         "pipeline/browser_check.py", "pipeline/template.html", "pipeline/README.md",
         "pipeline/requirements.txt", "pipeline/kaipan_history.json",
         "pipeline/current_pool.json", "pipeline/section_data.json",
+        "examples/对比看板_2026-12-01.html",
+    ],
+    "letter-hint": [
+        "使用说明.md", "pipeline/letter_hint.py", "pipeline/requirements.txt",
     ],
 }
 TEXT_SUFFIXES = {".md", ".py", ".txt", ".ps1", ".html"}
@@ -40,7 +46,10 @@ FORBIDDEN_TEXT = ("C:\\Users\\" + "11690", "C:\\Users\\" + "李力源", "/home/"
 
 
 def package_files(root):
-    return sorted((p for p in root.rglob("*") if p.is_file() and p.name != "SHA256SUMS"),
+    """纳入校验的文件；.git 不参与（每次提交都会变化，无法作为稳定清单）。"""
+    return sorted((p for p in root.rglob("*")
+                   if p.is_file() and p.name != "SHA256SUMS"
+                   and ".git" not in p.relative_to(root).parts),
                   key=lambda p: p.relative_to(root).as_posix())
 
 

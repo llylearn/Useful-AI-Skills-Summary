@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-CUR_DATE = "2026-11-11"
+CUR_DATE = "2026-12-01"
 MAX_HIS = 250
 MIN_BOARD = 3
 BASE = Path(__file__).resolve().parent

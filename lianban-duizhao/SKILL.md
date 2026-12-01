@@ -19,6 +19,10 @@ whenToUse: 用户说「对比看板」「连板对照看板」「更新今日对
 > **当前定版（2026-11-11）**：所有卡片白底；共同股仅用 2px 蓝框 `#356b9a`；概念／历史原因 tag 为橙色
 > （`#ffedd5` / `#c2410c`）；地域／输赢行下、概念行上依次显示收盘封单额、全天成交额、封单额/成交额（两位小数）。
 > 后续重建必须保留这些规则，不得恢复浅红底、红框、绿色概念 tag 或封单手数。
+>
+> **2026-11-30 起**：卡片不再渲染所属行业 tag（行业只在弹窗展示），`check.py` 已断言页面不出现
+> `.tag-industry`；卡片顺序为 名称 → 地域/输赢/终N板 → 封单·成交·占比 → 概念/原因。上文「卡片」小节
+> 里「行业琥珀 tag 放股名后」是 11-11 的旧版式，以本条为准。
 
 ## 一句话流程
 
@@ -347,6 +351,37 @@ if code in kbars and has_bar(bars, date):
 - 桌面每侧 4 列（1440 约 135.5px/卡），1100 三列，900/768 两列，390 一列；
 - 标签单行不换行，超长省略；不能把卡片撑破。
 
+### 样式规格（跨机复现）
+
+> **单一真源 = `template.html`（CSS 全部内联）+ `build.py`（DOM 结构）。** 换机器只拷这两个文件即可复现外观；
+> 禁止另写样式表、引 CDN/字体/图片外链。改样式必须同时改 `template.html` 并重跑 `check.py` + `browser_check.py`。
+
+| 项 | 具体值 |
+|---|---|
+| 字体栈 | `-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif` |
+| 页面底色 | `#fff` + 三处径向渐变(琥珀 `.08`/紫 `.05`/天蓝 `.04`) + 46px 网格纹理(`rgba(15,23,42,.028)`) |
+| 容器 | `max-width:1240px`,左右 `padding:24px`(≤760px 为 16px) |
+| 卡片 | 圆角 10px、`1px solid #e8ecf2`、白底、`box-shadow:0 1px 2px rgba(16,24,40,.04)`、`padding:9px 10px 8px 11px` |
+| 卡片左缘 | 3px 渐变竖条:当前侧 `#f59e0b`、历史侧 `#6366f1` |
+| 股名 | 15px / 字重 750 / `#0f172a`,`overflow-wrap:anywhere` 允许换行 |
+| 共同卡 | `2px solid #356b9a`,白底不变,左缘条保留 |
+| tag | 10px / 行高 14px / `padding:1px 5px` / 圆角 4px / 单行省略 |
+| 地域 tag | 底 `#e8f1fb`、字 `#356b9a`(输赢前) |
+| 概念/历史原因 tag | 底 `#ffedd5`、字 `#c2410c`(卡片底部) |
+| 行业 tag | 底 `#fff0d9`、字 `#8b5b16` ——**只出现在弹窗**,卡片不渲染 |
+| 赢/输 | `赢#d43030` / `输#1a9e4b`,8.5px、700,`flex:none` 不许被挤压 |
+| 终N板 | 底 `#f5f3ff`、字 `#6d28d9`、边框 `#ddd6fe`,8.5px/800 |
+| 封单区 `.seal` | `margin-top:3px;font-size:9px;line-height:15px;color:#8b5b16`,三行均单行省略;第三行(封单/成交)`#356b9a` 加粗 |
+| 板数行 | `.row{margin-bottom:28px}`;`.c-row` 网格 `1fr 52px 1fr`、`gap:10px`、`padding:12px 0`、分隔线 `1px dashed #93c5fd` |
+| 板数轴 | 40×40、圆角 11、白底、`1px solid #e2e8f0`、字号 18 |
+| 吸顶双栏头 | `.c-mhead{position:sticky;top:0;z-index:18}` |
+| 卡片网格 | 默认 4 列、`gap:6px`;≤1100px 3 列;≤900px 2 列;≤760px 仍 2 列(压缩内边距);≤480px 1 列 |
+| 弹窗 | `width:min(760px,100%)`、圆角 18、`padding:22px 24px 18px`、指标 4 格;≤760px 变底部抽屉(圆角 `16 16 0 0`、指标 2 格) |
+| 收起态 | `history-collapsed` 时 `.c-row` 改 `display:block`、隐藏历史侧与纯历史板数行、`padding:16px 0` |
+
+复现自检：`check.py` 断言页面**不含** `.tag-industry`(卡片不显示行业);`browser_check.py` 断言
+卡片白底、共同卡 2px 蓝框、地域在输赢前、`.tags`/`.seal` 不溢出、1440/390 无横向溢出、28px 行距生效。
+
 ### 弹窗
 
 固定四项：首封时间、封单金额、炸板次数、几天几板。
@@ -470,6 +505,19 @@ Set-Location "$HOME\.dsh\skills\lianban-duizhao\pipeline"
     F10 核心题材接口（`RPT_F10_CORETHEME_BOARDTYPE`）实测返回空，不可用。
 21. **地域/行业可能同时无值**：东财 `f128` 返回如 `江苏板块`，只去掉末尾「板块」；退市等股票
     `f127/f128` 可能都为空（2026-11-02 有 6 只），留空并写入 README，不要编地域或用概念代替。
+22. **push2 全族会一起封（2026-12-01 开盘即封）**：`clist` 与 `stock/get` 同时 `RemoteDisconnected`，
+    `push2his` 的 `clist` 同样被封，最后连 `push2his` 的 `stock/get` / `ulist.np` 也秒断；开盘啦当日详情
+    此时仍 `errcode=1020`。已内置两条兜底，口径不变、只换取数通道：
+    - 概念（`fetch_concepts.py` 的 `emweb` 分支）：F10 `CoreConception/PageAjax` 的 `ssbk` 里
+      `IS_PRECISE=1` 就是东财概念板块（行业/地域/风格为 `None` 或 `0`），再用 `push2his`
+      `ulist.np/get` 查 `90.BK<code 补零 4 位>` 的 `f3` 涨幅，取前二；
+    - 地域/行业（`fill_profile_dc.py`）：datacenter `RPT_F10_BASIC_ORGINFO` 的 `PROVINCE`（省份，等同
+      f128 去掉「板块」）与 `EM2016` 第二段（行业，仅弹窗用），一次 50 只批量、只补空缺。
+    频率很关键：逐只 `stock/get` 每只 0.25s 也会在几十只内被封，优先批量；`_src` 会带 `+dc` 标记，
+    页脚自动注明兜底来源。
+23. **收起态断言别取第一个 `.c-cell.cur`**：历史最高板高于当前最高板时，高板行是纯历史行，
+    收起后 `[data-current-count="0"]` 整行 `display:none`，第一个 `.c-cell.cur` 宽度是 0。
+    `browser_check.py` 必须量 `.c-row[data-current-count!="0"] .c-cell.cur`。
 
 ## 当前流水线（Windows 本机版）
 

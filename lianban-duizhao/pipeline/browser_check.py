@@ -2,11 +2,11 @@
 """浏览器层自检(headless Chrome + CDP):
 - 1440 / 390 两档宽度查横向溢出
 - .c-card 数量 = 当前+历史;.c-card.common = 共同股 x 2
-- 三类 tag / 封单行 / 终N板 / 共同涨停胶囊 / 板数轴 数量
+- 地域/概念 tag / 封单行 / 终N板 / 共同涨停胶囊 / 板数轴 数量；卡片不显示行业
 - .tags 与 .seal 无横向溢出;地域在输赢前、封单行在两者与概念之间
 - 配色: 白底、共同卡 2px 蓝框、地域蓝/行业琥珀/概念橙
 - 点历史最高板卡:zbc 显示 —、几天几板非空;点当前最高板卡:zbc 显示 N 次
-- 聚焦共同票可切换;页面无 JS 报错
+- 聚焦共同票、历史日收起/展开可切换;页面无 JS 报错
 """
 import json, os, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
@@ -89,9 +89,14 @@ def main():
             nr = ev(ws, "document.querySelectorAll('.c-card .region.tag-region').length")
             nr_exp = sum(bool(c.get("region")) for c in d["cur_cards"] + d["his_cards"])
             assert nr == nr_exp, f"{w}px 地域数 {nr} != {nr_exp}"
-            ni = ev(ws, "document.querySelectorAll('.c-card .tag-industry').length")
-            ni_exp = sum(bool(c.get("industry")) for c in d["cur_cards"] + d["his_cards"])
-            assert ni == ni_exp, f"{w}px 行业 tag 数 {ni} != {ni_exp}"
+            ni = ev(ws, "document.querySelectorAll('.c-card .tag-industry,.c-card .card-industry').length")
+            assert ni == 0, f"{w}px 卡片仍有 {ni} 个所属行业元素"
+            bad_head = ev(ws, """[...document.querySelectorAll('.c-card')].filter(e=>{
+                const h=e.querySelector('.card-head'),n=e.querySelector('.stock-name');
+                return !h||h.children.length!==1||!h.querySelector('.stock-name')||h.querySelector('.tag')
+                    ||!n||n.scrollWidth>n.clientWidth||getComputedStyle(n).whiteSpace==='nowrap'
+                    ||e.querySelector('.card-industry,.tag-industry')}).length""")
+            assert bad_head == 0, f"{w}px 有 {bad_head} 张卡片股名行异常或仍显示行业"
             nt = ev(ws, "document.querySelectorAll('.c-card .tag-concept').length")
             nt_exp = sum(len(c["tags"][:2]) for c in d["cur_cards"] + d["his_cards"])
             assert nt == nt_exp, f"{w}px 概念 tag 数 {nt} != {nt_exp}"
@@ -117,9 +122,9 @@ def main():
                 const e=document.querySelector('.tag-'+k);if(!e)return null;
                 const s=getComputedStyle(e);return [s.backgroundColor,s.color]})""")
             expected_colors = [
-                ["rgb(232, 241, 251)", "rgb(53, 107, 154)"],
-                ["rgb(255, 240, 217)", "rgb(139, 91, 22)"],
-                ["rgb(255, 237, 213)", "rgb(194, 65, 12)"],
+                ["rgb(232, 241, 251)", "rgb(53, 107, 154)"] if nr_exp else None,
+                None,
+                ["rgb(255, 237, 213)", "rgb(194, 65, 12)"] if nt_exp else None,
             ]
             assert colors == expected_colors, f"{w}px tag 配色异常: {colors}"
             non_white = ev(ws, """[...document.querySelectorAll('.c-card')]
@@ -148,6 +153,45 @@ def main():
             assert fin_n == d["n_common"], f"{w}px 终N板徽标 {fin_n} != {d['n_common']}"
             print(f"{w}px:无横向溢出,卡片 {nc},共同卡 {ncm},地域 {nr},行业 {ni},概念 {nt},"
                   f"封单行 {ns},板数轴 {nrail},共同胶囊 {nchip} ✓")
+
+            # 收起历史日：只展示当日卡，当日区域扩展，历史独有板数行一并隐藏
+            # 注意：历史最高板可能高于当前最高板，12~6 板等纯历史行收起后整行隐藏，
+            # 必须量「有当日卡的可见行」，不能取 DOM 里第一个 .c-cell.cur。
+            cur_cell_sel = ("document.querySelector('.c-row[data-current-count]:not([data-current-count=\"0\"]) "
+                            ".c-cell.cur')")
+            cur_width_before = ev(ws, f"{cur_cell_sel}.getBoundingClientRect().width")
+            ev(ws, "document.getElementById('cCollapseBtn').click()")
+            time.sleep(0.2)
+            assert ev(ws, "document.getElementById('view-compare').classList.contains('history-collapsed')"), \
+                f"{w}px 历史日收起 class 未生效"
+            assert ev(ws, "document.getElementById('cCollapseBtn').getAttribute('aria-expanded')") == "false"
+            assert ev(ws, "document.getElementById('cCollapseBtn').textContent") == "展开历史日"
+            visible_cur = ev(ws, """[...document.querySelectorAll('.c-cell.cur .c-card')]
+                .filter(e=>e.getClientRects().length>0).length""")
+            visible_his = ev(ws, """[...document.querySelectorAll('.c-cell.his .c-card,.c-side.his,.c-vs')]
+                .filter(e=>e.getClientRects().length>0).length""")
+            assert visible_cur == len(d["cur_cards"]), f"{w}px 收起后当日卡 {visible_cur} 不完整"
+            assert visible_his == 0, f"{w}px 收起后仍有 {visible_his} 个历史区域可见"
+            visible_rows = ev(ws, "[...document.querySelectorAll('.c-row')].filter(e=>e.getClientRects().length>0).length")
+            current_boards = len({c["lb"] for c in d["cur_cards"]})
+            assert visible_rows == current_boards, f"{w}px 收起后板数行 {visible_rows} != 当日板数行 {current_boards}"
+            bad_collapsed_rows = ev(ws, """[...document.querySelectorAll('.c-row')].filter(e=>
+                e.getClientRects().length>0&&(e.dataset.currentCount==='0'||
+                ![...e.querySelectorAll('.c-cell.cur .c-card')].some(c=>c.getClientRects().length>0))).length""")
+            assert bad_collapsed_rows == 0, f"{w}px 收起后仍有空当日行"
+            visible_rails = ev(ws, "[...document.querySelectorAll('.c-rail')].filter(e=>e.getClientRects().length>0).length")
+            assert visible_rails == current_boards, f"{w}px 收起后当日板数标识不完整"
+            cur_width_after = ev(ws, f"{cur_cell_sel}.getBoundingClientRect().width")
+            assert cur_width_after > cur_width_before, f"{w}px 收起后当日区域未扩展"
+            assert ev(ws, "document.body.scrollWidth") <= ev(ws, "window.innerWidth"), f"{w}px 收起后横向溢出"
+            ev(ws, "document.getElementById('cCollapseBtn').click()")
+            time.sleep(0.2)
+            assert not ev(ws, "document.getElementById('view-compare').classList.contains('history-collapsed')"), \
+                f"{w}px 历史日展开失败"
+            assert ev(ws, "document.getElementById('cCollapseBtn').getAttribute('aria-expanded')") == "true"
+            visible_all = ev(ws, "[...document.querySelectorAll('.c-card')].filter(e=>e.getClientRects().length>0).length")
+            assert visible_all == n_cards, f"{w}px 展开后卡片 {visible_all} != {n_cards}"
+            print(f"{w}px:历史日收起/展开通过,收起后仅当日 {visible_cur} 卡 ✓")
 
         set_width(ws, 1440)
         time.sleep(0.5)

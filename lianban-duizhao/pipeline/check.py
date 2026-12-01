@@ -20,6 +20,7 @@ def main():
     assert d["his_date"] < d["cycle_start"], f'对照日 {d["his_date"]} 必须早于周期起点 {d["cycle_start"]}'
 
     hist = json.loads((BASE / "kaipan_history.json").read_text("utf-8"))
+    extra = json.loads((BASE / "stock_extra.json").read_text("utf-8"))
     assert hist[d["his_date"]]["total"] <= d["max_his"], "历史日超过 MAX_HIS"
     assert hist[d["his_date"]].get("detail") is True, "历史日缺详情"
 
@@ -28,6 +29,13 @@ def main():
     assert len(cards) == n_exp, f"卡片数 {len(cards)} != {n_exp}"
     common = re.findall(r'class="c-card common"', page)
     assert len(common) == d["n_common"] * 2, f"共同卡 {len(common)} != {d['n_common']}*2"
+    assert page.count('<div class="card-head"><h3 class="name stock-name">') == n_exp, "股名必须独占名称行"
+    assert '<div class="card-industry">' not in page, "卡片不应再显示股名下方的行业行"
+    assert 'class="ind tag tag-industry"' not in page, "卡片不应再渲染所属行业 tag"
+    assert 'id="cCollapseBtn"' in page and 'history-collapsed' in page, "缺少历史日收起功能"
+    n_boards = len({c["lb"] for c in d["cur_cards"] + d["his_cards"]})
+    board_rows = re.findall(r'<div class="row c-row" data-board="[^"]+" data-current-count="\d+">', page)
+    assert len(board_rows) == n_boards, "板数行缺少当日卡片计数"
 
     assert '"zbc": ""' in page, "历史卡 zbc 应为空串(弹窗显示 —)"
     assert "详情" not in page, "页面不应出现「详情」"
@@ -37,9 +45,6 @@ def main():
         if c["region"]:
             region = html.escape(str(c["region"]), quote=True)
             assert f'<span class="region tag tag-region">{region}</span>' in page, f'{c["name"]} 地域 tag 未写入页面'
-        if c.get("industry"):
-            industry = html.escape(str(c["industry"]), quote=True)
-            assert f'<span class="ind tag tag-industry">{industry}</span>' in page, f'{c["name"]} 行业 tag 未写入页面'
         for tag in c["tags"]:
             tag_text = html.escape(str(tag), quote=True)
             assert f'<span class="tag tag-concept">{tag_text}</span>' in page, f'{c["name"]} 概念 tag 未写入页面'
@@ -75,7 +80,16 @@ def main():
                       "cards": len(cards), "common_cards": len(common),
                       "seal_blocks": len(seals), "seal_lines": seal_line_count,
                       "turnover_ok": sum(c.get("turnover_amount") is not None for c in d["cur_cards"] + d["his_cards"]),
-                      "pct_ok": sum(c.get("seal_turnover_pct") is not None for c in d["cur_cards"] + d["his_cards"])}, ensure_ascii=False))
+                      "pct_ok": sum(c.get("seal_turnover_pct") is not None for c in d["cur_cards"] + d["his_cards"]),
+                      "extra_date": extra.get("_date"), "extra_src": extra.get("_src"),
+                      "extra_targets": len(extra.get("targets", {})),
+                      "current_tagged": sum(bool(c["tags"]) for c in d["cur_cards"]),
+                      "tag_fallback": d.get("n_tag_fallback"),
+                      "missing_industry": sum(not c.get("industry") for c in d["cur_cards"] + d["his_cards"]),
+                      "missing_region": sum(not c.get("region") for c in d["cur_cards"] + d["his_cards"]),
+                      "final_lb": sum(c.get("final_lb") is not None for c in d["his_cards"]),
+                      "max_cur": max(c["lb"] for c in d["cur_cards"]),
+                      "max_his_board": max(c["lb"] for c in d["his_cards"])}, ensure_ascii=False))
 
 if __name__ == "__main__":
     main()

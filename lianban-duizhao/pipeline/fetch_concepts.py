@@ -2,8 +2,11 @@
 """个股领涨概念 + 行业 + 地域 -> stock_extra.json
 概念(仅当前侧卡片需要;历史卡标签固定用当日涨停原因):
   首选东财概念板块按当日涨幅反扫(clist,剔除「昨日涨停」等元板块)——真·领涨;
-  push2 限流时兜底:开盘啦当日 DailyLimitPerformance 的 [12] 所属板块前两个
-  (该字段当天=当前概念,可用;历史日不可用,会穿越)。
+  push2 的 clist 限流时,仍有两条同源兜底(按顺序尝试):
+    1) emweb:F10「所属板块」(IS_PRECISE=1 即东财概念板块) + push2his ulist 查 90.BKxxxx
+       当日涨幅,按涨幅取前二 —— 口径与首选一致,只是换了取数通道;
+    2) 开盘啦当日 DailyLimitPerformance 的 [12] 所属板块前两个
+       (该字段当天=当前概念,可用;历史日不可用,会穿越)。
 行业:当前股用东财涨停池 hybk,历史股用行情接口 f127(行业分类稳定,不构成穿越)。
 地域:当前股和历史股均用行情接口 f128,去掉「板块」后缀后显示在输赢前。
 依赖 section_data.json(先跑 compare_section.py)。同一天可断点续跑,跨天自动重扫。
@@ -23,6 +26,10 @@ SESSION.headers.update({
                   "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
     "Referer": "https://quote.eastmoney.com/",
 })
+
+EMWEB = "https://emweb.securities.eastmoney.com/PC_HSF10/CoreConception/PageAjax"
+ULIST = "https://push2his.eastmoney.com/api/qt/ulist.np/get"
+PROFILE_BASE = "https://push2.eastmoney.com"   # push2 限流时改用 push2his(个股资料接口仍可用)
 
 KPL_H = {
     "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 13; Pixel 6 Build/TQ3A) AppleWebKit/537.36",
@@ -78,6 +85,69 @@ def concepts_from_kaipanla(date, codes):
         time.sleep(0.3)
     return out
 
+def emweb_code(code):
+    """emweb F10 需要 SH/SZ 前缀(北交所不支持,调用方会退回行业标签)。"""
+    return ("SH" if code[0] in "69" else "SZ") + code
+
+
+def concept_boards(code):
+    """F10 所属板块中 IS_PRECISE=1 的即东财概念板块,返回 [(board_code, name)]。"""
+    try:
+        r = _get(EMWEB, {"code": emweb_code(code)}, tries=3)
+        if r is None:
+            return []
+        j = r.json()
+    except Exception:
+        return []
+    out = []
+    for b in j.get("ssbk") or []:
+        if str(b.get("IS_PRECISE")) != "1":
+            continue
+        nm = b.get("BOARD_NAME") or ""
+        if not nm or META.search(nm):
+            continue
+        bc = str(b.get("BOARD_CODE") or "").strip()
+        if bc:
+            out.append((bc, nm))
+    return out
+
+
+def board_gains(board_codes):
+    """push2his ulist 批量查 90.BKxxxx 当日涨幅(f3,放大 100 倍),返回 {code: f3}。"""
+    gains, codes = {}, [c for c in board_codes if c]
+    for i in range(0, len(codes), 80):
+        chunk = codes[i:i + 80]
+        secids = ",".join("90.BK" + c.zfill(4) for c in chunk)
+        r = _get(ULIST, {"secids": secids, "fields": "f12,f14,f3"}, tries=3)
+        if r is None:
+            continue
+        for d in ((r.json().get("data") or {}).get("diff") or []):
+            if d.get("f3") is not None and d.get("f12"):
+                gains[d["f12"].replace("BK", "")] = d["f3"]
+        time.sleep(0.2)
+    return gains
+
+
+def concepts_from_emweb(cur_codes, targets):
+    """东财同源兜底:先取每只股的东财概念板块,再按当日涨幅取前二。"""
+    by_code = {}
+    for i, code in enumerate(cur_codes):
+        if len(targets[code]["concepts"]) >= 2:
+            continue
+        bs = concept_boards(code)
+        if bs:
+            by_code[code] = bs
+        if (i + 1) % 20 == 0:
+            print(f"  F10 已取 {i+1}/{len(cur_codes)} 只,命中概念 {len(by_code)} 只")
+        time.sleep(0.15)
+    all_bc = {bc for bs in by_code.values() for bc, _ in bs}
+    gains = board_gains(all_bc)
+    for code, bs in by_code.items():
+        ranked = sorted(bs, key=lambda x: -(gains.get(str(int(x[0])), -99999)))
+        targets[code]["concepts"] = [nm for _, nm in ranked][:2]
+    return len(by_code), len(all_bc), len(gains)
+
+
 def all_concept_boards():
     """按涨幅降序的全部概念板块(过滤元板块)。"""
     boards, pn = [], 1
@@ -95,8 +165,8 @@ def all_concept_boards():
 def profile_of(code):
     """一次请求同时补行业 f127 和地域 f128;地域去掉展示冗余的「板块」。"""
     secid = ("1." if code[0] in "69" else "0.") + code
-    r = _get("https://push2.eastmoney.com/api/qt/stock/get",
-             {"secid": secid, "fields": "f57,f58,f127,f128"})
+    r = _get(f"{PROFILE_BASE}/api/qt/stock/get",
+             {"secid": secid, "fields": "f57,f58,f127,f128"}, tries=3)
     if r is None:
         return {"industry": "", "region": ""}
     data = r.json().get("data") or {}
@@ -130,8 +200,13 @@ def main():
                     targets[code]["region"] = v.get("region", "")
     print(f"目标股票 {len(targets)} 只(概念只取当前侧 {len(cur_codes)} 只)")
 
-    src = "em" if push2_alive() else "kpl"
-    print(f"概念源: {'东财板块反扫' if src == 'em' else 'push2 限流,兜底用开盘啦当日详情[12]'}")
+    src = "em" if push2_alive() else "emweb"
+    if src == "emweb":
+        global PROFILE_BASE
+        PROFILE_BASE = "https://push2his.eastmoney.com"
+        print("概念源: push2 clist 限流 -> F10 概念板块 + push2his 板块涨幅(东财同源,仍按当日涨幅取前二)")
+    else:
+        print("概念源: 东财板块反扫")
 
     if src == "em":
         boards = all_concept_boards()
@@ -150,6 +225,19 @@ def main():
                 print(f"  已扫 {i+1}/{len(boards)} 板块,缺概念 {len(need)} 只")
             time.sleep(0.3)
         print(f"概念扫描完成,仍缺 {len(need)} 只(冷门股只挂靠低涨幅板块)")
+    elif src == "emweb":
+        n_hit, n_bc, n_gain = concepts_from_emweb(cur_codes, targets)
+        print(f"F10 概念命中 {n_hit} 只 / 板块 {n_bc} 个 / 取到涨幅 {n_gain} 个")
+        if not n_hit:
+            got = concepts_from_kaipanla(date, cur_codes)
+            if not got:
+                src = "hybk"
+            else:
+                src = "kpl"
+                for code, tags in got.items():
+                    if not targets[code]["concepts"]:
+                        targets[code]["concepts"] = tags
+                print(f"开盘啦概念回填 {len(got)}/{len(cur_codes)}")
     else:
         got = concepts_from_kaipanla(date, cur_codes)
         if not got:
@@ -161,14 +249,15 @@ def main():
 
     save(date, src, targets)
     miss_profile = [c for c, v in targets.items() if not v["industry"] or not v["region"]]
-    if src == "em":
+    if src in ("em", "emweb"):
         for i, code in enumerate(miss_profile):
             profile = profile_of(code)
             targets[code]["industry"] = targets[code]["industry"] or profile["industry"]
             targets[code]["region"] = targets[code]["region"] or profile["region"]
             if (i + 1) % 20 == 0:
                 save(date, src, targets)
-            time.sleep(0.25)
+                print(f"  资料补齐 {i+1}/{len(miss_profile)}")
+            time.sleep(0.2)
         print(f"行业/地域补齐 {len(miss_profile)} 只")
     elif miss_profile:
         print(f"push2 限流,{len(miss_profile)} 只股票缺失的行业/地域留空(解封后重跑本脚本补齐)")

@@ -3,7 +3,8 @@
 
 主源：开盘啦 DailyLimitPerformance 行[11]，单位元。
 兜底：腾讯 newfqkline 指定日 K 线行[8]，单位万元，转换为元；用于北交所等开盘啦未覆盖股票。
-只接受 K 线日期与请求日期完全一致的数据，找不到时保留缺失，不做估算。
+当日日K尚未发布时，再用同一响应 qt 行情的成交额字段[35]（元），并核对行情时间戳日期。
+只接受 K 线或行情时间戳日期与请求日期完全一致的数据，找不到时保留缺失，不做估算。
 """
 import json
 import sys
@@ -40,12 +41,19 @@ def tencent_turnover(code, date):
     for row in rows:
         if len(row) > 8 and row[0] == date and row[8] not in (None, ""):
             return float(row[8]) * 10000
+    # 收盘后部分股票的当日日K尚未发布；qt[35] 为“价格/成交量/成交额(元)”。
+    # 仅接受 qt[30] 行情时间戳与请求日相同的成交额，避免把其他交易日静默填入。
+    quote = (data.get("qt") or {}).get(symbol) or []
+    if len(quote) > 35 and str(quote[30])[:8] == date.replace("-", ""):
+        parts = str(quote[35]).split("/")
+        if len(parts) >= 3 and parts[2] not in (None, ""):
+            return float(parts[2])
     return None
 
 
 def main():
     d = json.loads((BASE / "section_data.json").read_text("utf-8"))
-    result = {"_source": "开盘啦[11](元);缺失时腾讯newfqkline[8](万元转元)", "dates": {}}
+    result = {"_source": "开盘啦[11](元);缺失时腾讯newfqkline[8](万元转元)，当日日K未发布时用腾讯同日qt[35]行情成交额(元)", "dates": {}}
     for date, cards in ((d["cur_date"], d["cur_cards"]), (d["his_date"], d["his_cards"])):
         detail = fetch_detail(date)
         amounts, sources = {}, {}

@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 """东财当前涨停池 -> current_pool.json
-字段:c代码 n名称 lbc连板数 fbt首封(HHMMSS) fund封单额(元) p收盘价(原始值/1000) zbc炸板次数 hybk行业 zttj{days,ct}
+字段:c代码 n名称 lbc连板数 fbt首封(HHMMSS) lbt最后封板(HHMMSS) fund封单额(元) p收盘价(原始值/1000) zbc炸板次数 hybk行业 zttj{days,ct}
 """
 import requests, json, sys
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-CUR_DATE = "2026-11-11"
+CUR_DATE = "2026-12-01"
 BASE = Path(__file__).resolve().parent
 
 def is_bj(code):
@@ -16,6 +16,13 @@ def is_bj(code):
 def fmt_fbt(v):
     s = f"{int(v):06d}"
     return f"{s[:2]}:{s[2:4]}"
+
+def fmt_hms(v):
+    """东财 HHMMSS 整数转为 HH:MM:SS；缺失时保留空值。"""
+    if not v:
+        return ""
+    s = f"{int(v):06d}"
+    return f"{s[:2]}:{s[2:4]}:{s[4:]}"
 
 def high_days_text(lb, days, ct):
     if lb <= 1:
@@ -43,6 +50,7 @@ def main():
         stocks.append({
             "code": p["c"], "name": p["n"], "lb": lb,
             "first_time": fmt_fbt(p.get("fbt") or 0),
+            "last_time": fmt_hms(p.get("lbt")),
             "order_amount": p.get("fund"),
             "close_price": (p.get("p") / 1000 if p.get("p") else None),
             "zbc": p.get("zbc"),

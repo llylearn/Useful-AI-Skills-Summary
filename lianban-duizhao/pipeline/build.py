@@ -4,7 +4,7 @@
 
 版式: 对齐本地 mac 看板(lianban-ladder)的「今日对照」页面——
 hero + 统计卡、对照区大标题/七宫格/共同涨停胶囊、吸顶双栏头、居中板数轴、卡片弹窗。
-内容口径不变: 行业/地域/封单行/终N板/橙色概念 tag、共同股 2px 蓝框白底。
+卡片不显示所属行业；保留地域/封单行/终N板/橙色概念 tag、共同股 2px 蓝框白底，行业仅在弹窗展示。
 """
 import json, html, os, sys, shutil, hashlib
 from datetime import datetime
@@ -65,7 +65,6 @@ def board_text(n):
 def card_html(c):
     key = f'{c["side"]}_{c["code"]}'
     cls = "c-card common" if c["common"] else "c-card"
-    ind = f'<span class="ind tag tag-industry">{esc(c["industry"])}</span>' if c.get("industry") else ""
     row = ""
     if c.get("region"):
         row += f'<span class="region tag tag-region">{esc(c["region"])}</span>'
@@ -80,7 +79,7 @@ def card_html(c):
     seal = "".join(f'<span class="seal-line">{esc(line)}</span>' for line in seal_lines(c))
     return (f'<article class="{cls}" data-key="{esc(key)}" '
             f'data-side="{c["side"]}" data-lb="{c["lb"]}" tabindex="0" role="button">'
-            f'<div class="card-head"><h3 class="name stock-name">{esc(c["name"])}</h3>{ind}</div>'
+            f'<div class="card-head"><h3 class="name stock-name">{esc(c["name"])}</h3></div>'
             f'<div class="c-rg-row">{row}</div>'
             f'<div class="seal">{seal}</div>'
             f'<div class="tags">{tags}</div></article>')
@@ -152,7 +151,7 @@ def build_compare(d):
         right_html = ('<div class="c-cards">' + "".join(card_html(c) for c in right) + "</div>"
                       ) if right else f'<div class="c-none">{right_none}</div>'
         rows.append(f'''
-      <div class="row c-row" data-board="{b}">
+      <div class="row c-row" data-board="{b}" data-current-count="{len(left)}">
         <div class="c-cell cur">{left_html}</div>
         <div class="c-rail"><b>{board_text(b)[:-1]}</b><span>板</span></div>
         <div class="c-cell his">{right_html}</div>
@@ -179,7 +178,11 @@ def build_compare(d):
       <h2 class="c-title">共同涨停 <b>{n_common}</b> 只 <span>重合率 {rate:.1f}%</span></h2>
       <p class="c-sub">{sub}</p>
     </div>
-    <button class="c-focus" id="cFocusBtn" type="button">聚焦共同票</button>
+    <div class="c-actions">
+      <button class="c-collapse" id="cCollapseBtn" type="button" aria-controls="cRows"
+              aria-expanded="true" aria-pressed="false" title="收起历史日，仅展示左侧当前日">收起历史日</button>
+      <button class="c-focus" id="cFocusBtn" type="button">聚焦共同票</button>
+    </div>
   </div>
 
   <div class="c-stats">{stats}</div>
@@ -201,7 +204,7 @@ def build_compare(d):
     </div>
   </div>
 
-  <div class="c-rows">{"".join(rows)}
+  <div class="c-rows" id="cRows">{"".join(rows)}
   </div>
 
   <p class="c-note">{note}</p>
@@ -212,13 +215,20 @@ def build_footer(d):
     date = d["cur_date"]
     y, m, dd = date.split("-")
     date_cn = f"{int(y)}年{int(m)}月{int(dd)}日"
-    if d.get("concept_src") == "kpl":
+    cs = str(d.get("concept_src") or "")
+    if cs.startswith("kpl"):
         tag_note = "当前卡标签 = 开盘啦当日所属概念前二（东财 push2 限流，未按涨幅排序）"
-    elif d.get("concept_src") == "hybk":
+    elif cs.startswith("hybk"):
         tag_note = ("当前卡标签 = 东财领涨概念优先；push2 限流且开盘啦当日数据未发布，"
                     "缺概念者退回东财涨停池所属行业（非领涨概念）")
+    elif cs.startswith("emweb"):
+        tag_note = ("当前卡标签 = 东财概念板块按当日涨幅取前二（push2 clist 限流，"
+                    "改用东财 F10「所属概念」+ 板块当日涨幅同源取数）")
     else:
         tag_note = "当前卡标签 = 东财概念板块按当日涨幅取前二（领涨概念）"
+    dc = "+dc" in cs
+    region_desc = "地域取东财公司资料省份（push2 f128 限流兜底，同为省份口径）" if dc else "东财 f128"
+    industry_desc = "东财行业分类兜底" if dc else "东财"
     fallback = ""
     if d.get("n_tag_fallback"):
         fallback = (f'；其中 {d["n_tag_fallback"]} 只当前股未挂靠到东财概念板块，'
@@ -226,10 +236,11 @@ def build_footer(d):
     return (
         f'<b>数据口径</b>：当前涨停池为东方财富（{date_cn}，共 {d["cur_total"]} 只；'
         f'其中北交所 {d["n_bj"]} 只，开盘啦无北交所数据，不参与重合统计，重叠分母 {d["denom"]}）。'
-        f'{tag_note}{fallback}；股名后为所属行业 tag（东财，历史股行业可能因限流留空）；'
-        f'输赢前为所属地域 tag（东财 f128，历史股使用当前地域分类，缺失时留空）；'
+        f'{tag_note}{fallback}；所属行业仅在个股弹窗中展示（{industry_desc}，无源数据时留空）；'
+        f'输赢前为所属地域 tag（{region_desc}，历史股使用当前地域分类，缺失时留空）；'
         f'地域行下依次为收盘封单额、全天成交额、封单额/成交额，百分比保留两位小数；'
-        f'成交额取开盘啦当日板位数据[11]，北交所等缺失股用腾讯指定日日K成交额（万元转元）兜底，缺数据显示 —。<br>'
+        f'成交额取开盘啦当日板位数据[11]，缺失股用腾讯指定日日K成交额（万元转元）兜底；'
+        f'当日日K未发布时用腾讯同日行情成交额（核对行情日期），缺数据显示 —。<br>'
         f'<b>历史对照</b>：开盘啦 apphis.longhuvip.com，扫描区间 {d["scan"]["start"]} ~ {d["scan"]["end"]}'
         f'（共 {d["scan"]["days"]} 个交易日）；历史卡标签只用当日涨停原因'
         f'（开盘啦「所属板块」会回填当前概念，历史不用；当日领涨概念无历史源）。<br>'
