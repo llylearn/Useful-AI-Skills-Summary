@@ -628,7 +628,9 @@ def build_html(date_iso, rows, concepts, metric, ts):
         for p in r.get("pairs") or ():
             pair_buckets.setdefault(p, []).append(r)
     letter_cols = [ch for ch in LETTERS if letter_buckets[ch]]
-    pair_cols = sorted(pair_buckets, key=lambda p: (-len(pair_buckets[p]), p))
+    # 组合列只保留覆盖 >=2 只的:只命中一只的组合(如 ym=野马电池)视为噪音,整列不显示
+    pair_kept = {p: v for p, v in pair_buckets.items() if len(v) >= 2}
+    pair_cols = sorted(pair_kept, key=lambda p: (-len(pair_kept[p]), p))
     n_cols = len(letter_cols) + len(pair_cols)
     sealed_n = sum(r["closed"] for r in rows)
     max_board = max((r["board"] for r in rows if r["closed"]), default=0)
@@ -663,7 +665,7 @@ def build_html(date_iso, rows, concepts, metric, ts):
     全部上板 <b>{len(rows)}</b> 只 · 封至收盘 <b>{sealed_n}</b> · 未回封 <b>{len(rows) - sealed_n}</b>
     · 最高 <b>{max_board}</b> 板
   </div>
-  <div class="sub">前段为单字母列（a–z，空列已省略）；后段为「任意两字母组合」列（如 吉大正元 jdzy → jd/jz/jy/dz/dy/zy），按覆盖只数从多到少，同样省略空列。列内先按连板天数分组（高板在上），组内按<b>封单比</b>（收盘封单额 ÷ 全天成交额）从大到小；点击个股看今日领涨概念。</div>
+  <div class="sub">前段为单字母列（a–z，空列已省略）；后段为「任意两字母组合」列（如 吉大正元 jdzy → jd/jz/jy/dz/dy/zy），按覆盖只数从多到少；空列省略，**只命中一只股票的组合（如 ym 仅野马电池）也省略**。列内先按连板天数分组（高板在上），组内按<b>封单比</b>（收盘封单额 ÷ 全天成交额）从大到小；点击个股看今日领涨概念。</div>
   <div class="legend"><span><i class="dot"></i>绿条下方为未回封（收盘没封住，板数记 0）</span><span>封单比单位 %</span><span>共 {n_cols} 列（字母 {len(letter_cols)} · 组合 {len(pair_cols)}）</span></div>
 </header>
 <main class="board">{columns}</main>
@@ -715,7 +717,8 @@ def main():
     total = sum(len(r["uniq"]) for r in rows)
     pair_total = sum(len(r["pairs"]) for r in rows)
     n_letter_cols = len({ch for r in rows for ch in r["uniq"]})
-    n_pair_cols = len({p for r in rows for p in r["pairs"]})
+    pair_hits = {p for r in rows for p in r["pairs"]}
+    n_pair_cols = len([p for p in pair_hits if sum(1 for r in rows if p in r["pairs"]) >= 2])
     ts = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     page = build_html(iso, rows, concepts, metric, ts)
 
@@ -730,8 +733,8 @@ def main():
     print(scope)
     print(f"字母为空 {len(empty)} 只 {empty[:5]}")
     print(f"「股票-字母」格 {total} 个,平均 {total / len(rows):.2f} 个/只;字母列 {n_letter_cols}")
-    print(f"「股票-组合」格 {pair_total} 个;组合列 {n_pair_cols}")
-    print(f"总列数 {n_letter_cols + n_pair_cols}(空列已省略)")
+    print(f"「股票-组合」格 {pair_total} 个(去重后列 {n_pair_cols} 个,单只组合已省略)")
+    print(f"总列数 {n_letter_cols + n_pair_cols}(空列与单只组合已省略)")
     print(f"概念命中 {len(concepts)}/{len(rows)} 只")
     print(f"输出 {local}  {sha16(local)}")
     print(f"主输出 {dest}  {sha16(dest)}")
