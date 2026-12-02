@@ -459,6 +459,9 @@ h1 span{font-size:14px;font-weight:500;color:#6B7280;margin-left:8px}
   border-bottom:1px dashed #DBE6F5;margin-bottom:2px}
 .glabel em{font-style:normal;color:#93A3B8;font-weight:600}
 .grp.first .glabel{color:#B45309}
+.grp.sealed .glabel{background:#DC2626;color:#FFF;padding:5px 6px;
+  border-bottom:0;border-radius:4px;margin:4px 0 3px}
+.grp.sealed .glabel em{color:#FFF}
 .it{display:flex;flex-direction:column;gap:1px;padding:4px 5px;border-radius:6px;
   cursor:pointer;transition:background .12s}
 .it:hover{background:#F0F6FF}
@@ -577,7 +580,7 @@ def fmt_pct(ratio):
 
 
 def build_column(ch, items):
-    """一列:按板位分组,组内按封单比降序;未回封段用绿条隔开。"""
+    """一列:按板位分组,组内按封单比降序;连板标题红底白字,未回封段用绿条隔开。"""
     sealed = [r for r in items if r["closed"]]
     dead = [r for r in items if not r["closed"]]
     groups = {}
@@ -589,7 +592,7 @@ def build_column(ch, items):
     for board in sorted(groups, reverse=True):
         rows = sorted(groups[board], key=lambda r: (-(r["ratio"] or 0), r["name"]))
         label = "首板" if board == 1 else f"{board}板"
-        cls = "grp first" if board == 1 else "grp"
+        cls = "grp sealed first" if board == 1 else "grp sealed"
         parts.append(f'<div class="{cls}"><div class="glabel">{label}<em>{len(rows)}</em></div>')
         for r in rows:
             parts.append(_item_html(r))
