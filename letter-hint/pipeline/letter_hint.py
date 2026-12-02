@@ -473,7 +473,7 @@ h1 span{font-size:14px;font-weight:500;color:#6B7280;margin-left:8px}
 .it.dead .rt{color:#B6BFCC}
 .sep{height:6px;background:#92D050;margin:4px 0 0}
 .sep+.grp .glabel{color:#4D7C0F;border-bottom-color:#DDEBC4}
-.empty{padding:14px 6px;font-size:11px;color:#B6BFCC;text-align:center}
+
 footer{padding:4px 26px 40px;font-size:11px;color:#93A3B8;line-height:1.8}
 .mask{position:fixed;inset:0;background:rgba(15,23,42,.42);backdrop-filter:blur(2px);
   display:none;align-items:center;justify-content:center;padding:20px;z-index:20}
@@ -586,8 +586,6 @@ def build_column(ch, items):
     parts = [f'<section class="col" id="col-{ch}">',
              f'<div class="letter">{ch}</div>',
              f'<div class="cnt">{len(items)} 只</div>']
-    if not items:
-        parts.append('<div class="empty">—</div>')
     for board in sorted(groups, reverse=True):
         rows = sorted(groups[board], key=lambda r: (-(r["ratio"] or 0), r["name"]))
         label = "首板" if board == 1 else f"{board}板"

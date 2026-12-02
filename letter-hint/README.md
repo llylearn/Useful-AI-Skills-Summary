@@ -1,31 +1,45 @@
 # letter-hint：字母暗示（上板股票名称首字母 HTML 索引）
 
-把某个交易日所有上板（触板）股票的名字，去掉「科技」「股份」和拉丁字母后取拼音首字母，
-先竖排进 **a–z 单字母列**，再追加**任意两字母组合列**（吉大正元 jdzy → jd/jz/jy/dz/dy/zy，保持名字里的先后），没有个股的列不显示，只命中一只股票的组合列也不显示（如 ym 仅野马电池）；每列按连板天数分段（高板在上、首板其次、未回封压最底并用绿条隔开），
-段内按**封单比**（收盘封单额 ÷ 全天成交额）从大到小；点个股弹窗看今日领涨概念。
+把某个交易日所有上板（触板）股票的名字，去掉「科技」「股份」和拉丁字母后取拼音首字母：
+
+- 先竖排进 **a–z 单字母列**（只有 1 只也保留，如 `e` 格尔软件）；
+- 再追加**任意两字母组合列**（保持名字里的先后：吉大正元 `jdzy` → `jd`/`jz`/`jy`/`dz`/`dy`/`zy`）；
+- **空列不显示，只命中一只股票的组合列也不显示**（如 `ym` 仅野马电池）。
+
+每列按连板天数分段（高板在上、首板其次、未回封压最底并用绿条隔开），段内按**封单比**
+（收盘封单额 ÷ 全天成交额）从大到小；点个股弹窗看今日领涨概念。
 
 产出是**单文件 HTML**：CSS/JS 内联，数据内嵌，双击就能开，不联网。
 
 ## 从哪来的
 
-来自 `~/Documents/A/Useful-AI-Skills-Summary`（2026-12-01 快照）的 `letter-hint` 技能。
-最初是 Excel（5 张表），2026-12-01 按要求改为 HTML，只保留原「全部上板」表的版面，
-排序改为「连板天数 → 封单比」，并新增点击弹窗展示领涨概念。
+来自汇总包 `Useful-AI-Skills-Summary` 的 `letter-hint` 技能。最初是 Excel（5 张表），
+2026-12-01 改为 HTML，只保留原「全部上板」表的版面，排序改为「连板天数 → 封单比」并新增概念弹窗；
+2026-12-02 追加两字母组合列、过滤单只组合，并把 Windows 输出改到桌面临时文件夹。
 
 ## 跑
 
+```powershell
+# Windows
+Set-Location "$HOME\.dsh\skills\letter-hint\pipeline"
+$PY = "$HOME\.dsh\skills\.venv\Scripts\python.exe"
+& $PY letter_hint.py                      # 今天（非交易日自动回退）
+& $PY letter_hint.py --date 20261201      # 指定交易日
+& $PY letter_hint.py --date 20261201 --no-fetch   # 离线重建
+```
+
 ```bash
-cd ~/.dsh/skills/letter-hint/pipeline
-~/.dsh/skills/.venv/bin/python letter_hint.py                     # 今天
-~/.dsh/skills/.venv/bin/python letter_hint.py --date 20261201
-~/.dsh/skills/.venv/bin/python letter_hint.py --date 20261201 --no-fetch   # 离线重建
+# macOS / Linux
+cd "$HOME/.dsh/skills/letter-hint/pipeline"
+"$HOME/.dsh/skills/.venv/bin/python" letter_hint.py --date 20261201
 ```
 
 依赖：Python 3.8+、`requests`、`pypinyin`（`pipeline/requirements.txt`，装在共享 `~/.dsh/skills/.venv`）。
 
 ## 产物
 
-- 主输出：Windows `~/Desktop/临时文件/字母暗示_<YYYY-MM-DD>.html`（平铺）；macOS/Linux `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/` 同名文件
+- 主输出：Windows `~/Desktop/临时文件/字母暗示_<YYYY-MM-DD>.html`（平铺）；
+  macOS/Linux `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/` 同名文件
 - `pipeline/字母暗示_<YYYY-MM-DD>.html`（留档，双端 hash 一致）
 - `pipeline/seal_excel_data/`：`events_*` / `pools_*` / `concepts_*` / `regions_*` 缓存
 
@@ -35,4 +49,4 @@ cd ~/.dsh/skills/letter-hint/pipeline
 datacenter 省份。push2 涨幅接口被限流时自动降级为「今日同概念涨停家数」，chip 显示 `N 家涨停`，
 下次重跑会自动重试涨幅并升级成 `+x.xx%`。
 
-完整口径与验收见 `SKILL.md`。
+完整口径、验收锚点与样式规格见 `SKILL.md`。
