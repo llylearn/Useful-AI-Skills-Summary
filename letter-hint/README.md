@@ -25,7 +25,7 @@ cd ~/.dsh/skills/letter-hint/pipeline
 
 ## 产物
 
-- `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/字母暗示_<YYYY-MM-DD>.html`（主输出）
+- 主输出：Windows `~/Desktop/临时文件/字母暗示_<YYYY-MM-DD>.html`（平铺）；macOS/Linux `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/` 同名文件
 - `pipeline/字母暗示_<YYYY-MM-DD>.html`（留档，双端 hash 一致）
 - `pipeline/seal_excel_data/`：`events_*` / `pools_*` / `concepts_*` / `regions_*` 缓存
 

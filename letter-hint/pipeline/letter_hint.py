@@ -46,8 +46,11 @@ DATA = BASE / "seal_excel_data"
 SKILLS_ROOT = BASE.parent.parent                    # ~/.dsh/skills
 LIANBAN = SKILLS_ROOT / "lianban-duizhao" / "pipeline"
 SEAL_TIMELINE = SKILLS_ROOT / "seal-timeline" / "pipeline"
-REVIEW_ROOT = Path(os.environ.get("REVIEW_DIR",
-                                  str(Path.home() / "Documents" / "A" / "大A" / "每日复盘")))
+WINDOWS = os.name == "nt"
+# Windows 直接放「桌面\临时文件」；其它系统沿用 每日复盘/<年>/<N>月/<日>/
+DEFAULT_REVIEW_ROOT = (Path.home() / "Desktop" / "临时文件") if WINDOWS \
+    else (Path.home() / "Documents" / "A" / "大A" / "每日复盘")
+REVIEW_ROOT = Path(os.environ.get("REVIEW_DIR", str(DEFAULT_REVIEW_ROOT)))
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
 DROP_WORDS = ("科技", "股份")
 DC_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
@@ -64,7 +67,9 @@ SESSION.headers.update({
 
 
 def review_dir(date_iso):
-    """每日复盘/<年>/<N>月/<日>/ ；date_iso 形如 2026-12-01。"""
+    """Windows 平铺到 桌面/临时文件；其它系统为 每日复盘/<年>/<N>月/<日>/。"""
+    if WINDOWS:
+        return REVIEW_ROOT
     year, month, day = date_iso.split("-")
     return REVIEW_ROOT / year / f"{int(month)}月" / str(int(day))
 
@@ -681,7 +686,7 @@ def sha16(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", default=dt.date.today().strftime("%Y%m%d"))
-    ap.add_argument("--out", default=None, help="主输出目录；默认 每日复盘/<年>/<N>月/<日>/")
+    ap.add_argument("--out", default=None, help="主输出目录；默认 Windows 为 桌面/临时文件，其它系统为 每日复盘/<年>/<N>月/<日>/")
     ap.add_argument("--no-fetch", action="store_true")
     args = ap.parse_args()
 

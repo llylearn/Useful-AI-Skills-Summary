@@ -19,7 +19,7 @@ whenToUse: 用户说「字母暗示」「名称暗示」「按拼音首字母归
 | 项 | 规定 |
 |---|---|
 | 文件名 | `字母暗示_<YYYY-MM-DD>.html`，不加任何后缀 |
-| 主输出 | `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`（按交易日分年/月/日三层；`REVIEW_DIR` / `--out` 可改根目录，不改文件名） |
+| 主输出 | Windows：`~/Desktop/临时文件/`（平铺，不建年/月/日目录）；macOS/Linux：`~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`。`REVIEW_DIR` / `--out` 可覆盖目录，不改文件名 |
 | 留档 | `~/.dsh/skills/letter-hint/pipeline/` 同名文件 |
 | 一致性 | 双端 SHA-256 必须一致；同日重跑覆盖，不追加 |
 | 形态 | 单文件：CSS/JS 内联，数据以 `<script id="payload" type="application/json">` 内嵌，无外部字体/图片/请求 |
