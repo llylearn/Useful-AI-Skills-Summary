@@ -120,6 +120,18 @@ def uniq_letters(letters):
     return out
 
 
+def pairs_of(uniq):
+    """任意两字母组合,**保持名字里的先后**:jdzy -> jd/jz/jy/dz/dy/zy。
+
+    不能按字母排序,否则 jd 与 dj 会被合并,丢掉「谁在前」的信息。
+    """
+    out = []
+    for i, a in enumerate(uniq):
+        for b in uniq[i + 1:]:
+            out.append(a + b)
+    return out
+
+
 # ---------- 数据源 ----------
 def fetch_pool(endpoint, date):
     params = {"ut": UT, "dpt": "wz.ztzt", "Pageindex": 0, "pagesize": 500,
@@ -602,11 +614,17 @@ def _item_html(r):
 
 
 def build_html(date_iso, rows, concepts, metric, ts):
-    buckets = {ch: [] for ch in LETTERS}
+    letter_buckets = {ch: [] for ch in LETTERS}
+    pair_buckets = {}
     for r in rows:
         for ch in r["uniq"]:
-            if ch in buckets:
-                buckets[ch].append(r)
+            if ch in letter_buckets:
+                letter_buckets[ch].append(r)
+        for p in r.get("pairs") or ():
+            pair_buckets.setdefault(p, []).append(r)
+    letter_cols = [ch for ch in LETTERS if letter_buckets[ch]]
+    pair_cols = sorted(pair_buckets, key=lambda p: (-len(pair_buckets[p]), p))
+    n_cols = len(letter_cols) + len(pair_cols)
     sealed_n = sum(r["closed"] for r in rows)
     max_board = max((r["board"] for r in rows if r["closed"]), default=0)
     weekday = "一二三四五六日"[dt.date.fromisoformat(date_iso).weekday()]
@@ -621,7 +639,8 @@ def build_html(date_iso, rows, concepts, metric, ts):
             "amount": r["amount"], "ratio": r["ratio"], "industry": r["industry"],
             "concepts": concepts.get(r["code"], []),
         }
-    columns = "".join(build_column(ch, buckets[ch]) for ch in LETTERS)
+    columns = ("".join(build_column(ch, letter_buckets[ch]) for ch in letter_cols)
+               + "".join(build_column(p, pair_buckets[p]) for p in pair_cols))
     payload_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
     return f"""<!DOCTYPE html>
@@ -639,8 +658,8 @@ def build_html(date_iso, rows, concepts, metric, ts):
     全部上板 <b>{len(rows)}</b> 只 · 封至收盘 <b>{sealed_n}</b> · 未回封 <b>{len(rows) - sealed_n}</b>
     · 最高 <b>{max_board}</b> 板
   </div>
-  <div class="sub">按 a–z 分列；列内先按连板天数分组（高板在上），组内按<b>封单比</b>（收盘封单额 ÷ 全天成交额）从大到小；点击个股看今日领涨概念。</div>
-  <div class="legend"><span><i class="dot"></i>绿条下方为未回封（收盘没封住，板数记 0）</span><span>封单比单位 %</span><span>共 {len(LETTERS)} 列</span></div>
+  <div class="sub">前段为单字母列（a–z，空列已省略）；后段为「任意两字母组合」列（如 吉大正元 jdzy → jd/jz/jy/dz/dy/zy），按覆盖只数从多到少，同样省略空列。列内先按连板天数分组（高板在上），组内按<b>封单比</b>（收盘封单额 ÷ 全天成交额）从大到小；点击个股看今日领涨概念。</div>
+  <div class="legend"><span><i class="dot"></i>绿条下方为未回封（收盘没封住，板数记 0）</span><span>封单比单位 %</span><span>共 {n_cols} 列（字母 {len(letter_cols)} · 组合 {len(pair_cols)}）</span></div>
 </header>
 <main class="board">{columns}</main>
 <footer>
@@ -676,9 +695,10 @@ def main():
     for s in stocks:
         cleaned = clean_name(s["name"])
         letters = to_letters(cleaned)
+        uniq = uniq_letters(letters)
         rows.append({
             "code": s["code"], "name": display_name(s["name"]),
-            "letters": letters, "uniq": uniq_letters(letters),
+            "letters": letters, "uniq": uniq, "pairs": pairs_of(uniq),
             "region": regions.get(s["code"], ""), "board": s["board"],
             "closed": bool(s["closed"]), "fund": s["fund"], "amount": s["amount"],
             "ratio": s["ratio"], "industry": s["industry"], "first": s["first"],
@@ -688,6 +708,9 @@ def main():
 
     empty = [r["name"] for r in rows if not r["uniq"]]
     total = sum(len(r["uniq"]) for r in rows)
+    pair_total = sum(len(r["pairs"]) for r in rows)
+    n_letter_cols = len({ch for r in rows for ch in r["uniq"]})
+    n_pair_cols = len({p for r in rows for p in r["pairs"]})
     ts = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     page = build_html(iso, rows, concepts, metric, ts)
 
@@ -701,7 +724,9 @@ def main():
 
     print(scope)
     print(f"字母为空 {len(empty)} 只 {empty[:5]}")
-    print(f"「股票-字母」格 {total} 个,平均 {total / len(rows):.2f} 个/只")
+    print(f"「股票-字母」格 {total} 个,平均 {total / len(rows):.2f} 个/只;字母列 {n_letter_cols}")
+    print(f"「股票-组合」格 {pair_total} 个;组合列 {n_pair_cols}")
+    print(f"总列数 {n_letter_cols + n_pair_cols}(空列已省略)")
     print(f"概念命中 {len(concepts)}/{len(rows)} 只")
     print(f"输出 {local}  {sha16(local)}")
     print(f"主输出 {dest}  {sha16(dest)}")
