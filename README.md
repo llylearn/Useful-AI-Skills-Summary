@@ -1,6 +1,6 @@
 # Useful AI Skills Summary
 
-整理日期：2026-11-11（2026-12-01 更新）。此包汇总当前使用的 **7 个 Skill**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
+整理日期：2026-11-11（2026-12-02 更新）。此包汇总当前使用的 **7 个 Skill**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
 
 ## 技能总览
 
@@ -12,10 +12,11 @@
 | `weekly-report` | 提供工作记录并要求“生成个人周报” | 无；仅明确要求时写 TXT |
 | `history-combo-derive` | “历史组合”“首板历史组合”，生成首板历史同日组合报告 | Python 3.8+、requests、Markdown、chardet；最新数据需网络 |
 | `lianban-duizhao` | “对比看板”“更新今日对照看板” | Python 3.8+、requests、websocket-client、chardet；最新数据需网络，验收需 Chrome |
-| `letter-hint` | “字母暗示”“名称暗示”，把当天上板股票按拼音首字母归到 a–z 26 列，输出单文件 HTML；列内按连板天数分段、段内按封单比排序、未回封压最底，点个股看今日领涨概念 | Python 3.8+、requests、pypinyin；最新数据需网络 |
+| `letter-hint` | “字母暗示”“名称暗示”，把当天**封至收盘**的涨停股按拼音首字母归到 a–z 单字母列 + 两字母组合列（不区分先后，`sc`=`cs`），输出单文件 HTML；列内按连板天数分段、段内按封单比排序，未回封整页排除，点个股看今日领涨概念 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
 
 这 7 个技能均来自本机 `~/.dsh/skills`。前 6 个为原有技能，`letter-hint` 为 2026-12-01 新增，
-2026-12-01 晚改为单文件 HTML（原先的 Excel 五表版本已停用）。
+2026-12-01 晚改为单文件 HTML（原先的 Excel 五表版本已停用）；2026-12-02 追加两字母组合列，
+同日再按实盘反馈改为只保留封至收盘、组合列不区分先后（`sc` 与 `cs` 合并），并加入浏览器验收脚本。
 所有技能的视觉/表格样式都在脚本或模板里写死（`letter-hint` 的样式在其 `pipeline/letter_hint.py` 的 `CSS` 常量），
 并在各 `SKILL.md` 的「样式规格（跨机复现）」小节给出具体数值，
 换机器不需要额外样式文件。

@@ -38,7 +38,8 @@ REQUIRED = {
         "examples/对比看板_2026-12-01.html",
     ],
     "letter-hint": [
-        "使用说明.md", "pipeline/letter_hint.py", "pipeline/requirements.txt",
+        "使用说明.md", "pipeline/letter_hint.py", "pipeline/check_letter_browser.py",
+        "pipeline/requirements.txt", "examples/字母暗示_2026-12-02.html",
     ],
 }
 TEXT_SUFFIXES = {".md", ".py", ".txt", ".ps1", ".html"}

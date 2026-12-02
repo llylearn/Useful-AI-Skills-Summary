@@ -1,16 +1,17 @@
 # -*- coding: utf-8 -*-
 """字母暗示 · 按当天上板股票名称的拼音首字母生成 26 字母 HTML 索引页。
 
-口径(2026-12-01 定版):
-1. 股票范围 = 当天全部上板(触板)股票,含收盘未回封。
+口径(2026-12-02 定版):
+1. 股票范围 = 当天封至收盘的涨停股;收盘未回封(炸板池)整页排除。
 2. 名称中「科技」「股份」整词剔除。
 3. 名称里的拉丁字母不参与统计(万科A 只算 k、w),但展示仍用全名。
 4. 剩余汉字取拼音首字母,整串转换以保留多音字读音(厦门钨业 -> xmwy)。
 5. 同一只股票里的重复字母只计一次(香飘飘 xpp -> p 只算一次)。
 6. 地域取东财 f128 / 公司资料省份,缺失留空。
-7. 列内先按连板天数分组(高板在上),未回封统一放最后(绿条分隔);
+7. 列内先按连板天数分组(高板在上);
    同一板位内按封单比 = 收盘封单额 ÷ 全天成交额 降序。
-8. 点击个股弹窗展示:板位、封单额、成交额、封单比、首封时间、地域、行业、今日领涨概念(前二)。
+8. 两字母组合**不区分先后**(sc 与 cs 同一列,按字母序命名),只命中一只的组合整列省略。
+9. 点击个股弹窗展示:板位、封单额、成交额、封单比、首封时间、地域、行业、今日领涨概念(前二)。
 
 数据来源:
 - 封板时间线 events_<date>.json(本目录 / lianban-duizhao / seal-timeline),复用板位与收盘状态;
@@ -126,13 +127,14 @@ def uniq_letters(letters):
 
 
 def pairs_of(uniq):
-    """任意两字母组合,**保持名字里的先后**:jdzy -> jd/jz/jy/dz/dy/zy。
+    """任意两字母组合,**不区分先后**:jdzy -> dj/dz/dy/jz/jy/zy。
 
-    不能按字母排序,否则 jd 与 dj 会被合并,丢掉「谁在前」的信息。
+    组合按字母序归一并命名,sc 与 cs 视为同一列,避免同一对字母被拆成两列。
     """
+    letters = sorted(set(uniq))
     out = []
-    for i, a in enumerate(uniq):
-        for b in uniq[i + 1:]:
+    for i, a in enumerate(letters):
+        for b in letters[i + 1:]:
             out.append(a + b)
     return out
 
@@ -207,7 +209,12 @@ def load_stocks(date_compact, no_fetch=False):
             ev = json.loads(path.read_text("utf-8"))
             stocks = [{"code": s["code"], "name": s["name"], "board": s["board"],
                        "closed": bool(s["closed"])} for s in ev["stocks"]]
-            return _enrich(stocks, meta), f"复用封板时间线缓存 {path.name}({len(stocks)} 只)"
+            all_n = len(stocks)
+            stocks = [s for s in stocks if s["closed"]]
+            return (_enrich(stocks, meta),
+                    f"复用封板时间线缓存 {path.name}(共 {all_n} 只,取封至收盘 {len(stocks)} 只,"
+                    f"排除未回封 {all_n - len(stocks)} 只)",
+                    all_n - len(stocks))
     if no_fetch:
         raise SystemExit("没有 events 缓存,且指定了 --no-fetch")
 
@@ -227,9 +234,13 @@ def load_stocks(date_compact, no_fetch=False):
             lb = prev.get(code)
             board = int(lb) + 1 if lb else 1
         stocks.append({"code": code, "name": item["n"], "board": board, "closed": closed})
-    return _enrich(stocks, meta), (f"东财涨停池 {len(zt)} + 炸板池 {len(zb)}"
-                                   f"(重叠 {len(set(x['c'] for x in zt) & set(x['c'] for x in zb))}),"
-                                   f"共 {len(stocks)} 只")
+    all_n = len(stocks)
+    stocks = [s for s in stocks if s["closed"]]
+    return (_enrich(stocks, meta),
+            f"东财涨停池 {len(zt)} + 炸板池 {len(zb)}"
+            f"(重叠 {len(set(x['c'] for x in zt) & set(x['c'] for x in zb))}),"
+            f"取封至收盘 {len(stocks)} 只,排除未回封 {all_n - len(stocks)} 只",
+            all_n - len(stocks))
 
 
 def _enrich(stocks, meta):
@@ -344,13 +355,17 @@ def concept_boards(code):
 
 
 def board_gains(board_codes, pause=0.28):
-    """逐板块查 stock/get 的 f170(涨跌幅×100)。push2 被限流时返回空,调用方退回涨停家数。"""
+    """逐板块查 stock/get 的 f170(涨跌幅×100)。push2 被限流时返回空,调用方退回涨停家数。
+    连续 4 个板块拿不到涨幅即判定接口不可用并提前退出，避免限流时逐板块空等。
+    """
     gains, codes = {}, sorted(board_codes)
+    miss = 0
     for i, bc in enumerate(codes):
+        before = len(gains)
         for attempt in range(3):
             try:
                 r = SESSION.get(QUOTE, params={"secid": f"90.BK{bc.zfill(4)}",
-                                               "fields": "f12,f14,f170"}, timeout=10)
+                                               "fields": "f12,f14,f170"}, timeout=6)
                 r.raise_for_status()
                 d = r.json().get("data") or {}
                 if d.get("f170") is not None:
@@ -360,6 +375,10 @@ def board_gains(board_codes, pause=0.28):
                 if attempt == 2:
                     break
                 time.sleep(0.8 * (attempt + 1))
+        miss = 0 if len(gains) > before else miss + 1
+        if miss >= 4:
+            print(f"  板块涨幅连续 {miss} 个失败,判定 push2 限流,改用涨停家数排序")
+            break
         time.sleep(pause)
         if (i + 1) % 40 == 0:
             print(f"  板块涨幅 {i+1}/{len(codes)},成功 {len(gains)}")
@@ -619,7 +638,7 @@ def _item_html(r):
             f'<div class="l2">{line2}</div></div>')
 
 
-def build_html(date_iso, rows, concepts, metric, ts):
+def build_html(date_iso, rows, concepts, metric, ts, excluded=0):
     letter_buckets = {ch: [] for ch in LETTERS}
     pair_buckets = {}
     for r in rows:
@@ -663,15 +682,14 @@ def build_html(date_iso, rows, concepts, metric, ts):
 <header>
   <h1>字母暗示<span>{date_iso}（周{weekday}）</span></h1>
   <div class="sub">
-    全部上板 <b>{len(rows)}</b> 只 · 封至收盘 <b>{sealed_n}</b> · 未回封 <b>{len(rows) - sealed_n}</b>
-    · 最高 <b>{max_board}</b> 板
+    封至收盘 <b>{len(rows)}</b> 只 · 已排除未回封 <b>{excluded}</b> 只 · 最高 <b>{max_board}</b> 板
   </div>
-  <div class="sub">前段为单字母列（a–z，空列已省略）；后段为「任意两字母组合」列（如 吉大正元 jdzy → jd/jz/jy/dz/dy/zy），按覆盖只数从多到少；空列省略，**只命中一只股票的组合（如 ym 仅野马电池）也省略**。列内先按连板天数分组（高板在上），组内按<b>封单比</b>（收盘封单额 ÷ 全天成交额）从大到小；点击个股看今日领涨概念。</div>
-  <div class="legend"><span><i class="dot"></i>绿条下方为未回封（收盘没封住，板数记 0）</span><span>封单比单位 %</span><span>共 {n_cols} 列（字母 {len(letter_cols)} · 组合 {len(pair_cols)}）</span></div>
+  <div class="sub">前段为单字母列（a–z，空列已省略）；后段为「任意两字母组合」列（<b>不区分先后</b>，如 吉大正元 jdzy → dj/dy/dz/jy/jz/yz），按覆盖只数从多到少；空列省略，**只命中一只股票的组合也省略**。列内先按连板天数分组（高板在上），组内按<b>封单比</b>（收盘封单额 ÷ 全天成交额）从大到小；点击个股看今日领涨概念。</div>
+  <div class="legend"><span>仅列封至收盘个股（未回封已排除）</span><span>组合按字母序命名（sc 与 cs 合并为一列）</span><span>封单比单位 %</span><span>共 {n_cols} 列（字母 {len(letter_cols)} · 组合 {len(pair_cols)}）</span></div>
 </header>
 <main class="board">{columns}</main>
 <footer>
-  数据：东财涨停池 {sealed_n} 只 + 炸板池 {len(rows) - sealed_n} 只、F10 所属概念板块（{concept_note}）、datacenter 省份。<br>
+  数据：东财涨停池封至收盘 {len(rows)} 只（已排除收盘未回封 {excluded} 只）、F10 所属概念板块（{concept_note}）、datacenter 省份。<br>
   封单比 = 收盘封单额 ÷ 全天成交额 × 100，缺数据记 —。生成时间 {ts}。
 </footer>
 <div class="mask" id="mask"><div class="dlg" id="dlg" role="dialog" aria-modal="true"></div></div>
@@ -695,7 +713,7 @@ def main():
 
     d = resolve_trading_date(args.date, args.no_fetch)
     iso = f"{d[:4]}-{d[4:6]}-{d[6:]}"
-    stocks, scope = load_stocks(d, args.no_fetch)
+    stocks, scope, excluded = load_stocks(d, args.no_fetch)
     regions = load_regions(d, stocks, args.no_fetch)
     concepts, metric = load_concepts(d, stocks, args.no_fetch)
 
@@ -721,7 +739,7 @@ def main():
     pair_hits = {p for r in rows for p in r["pairs"]}
     n_pair_cols = len([p for p in pair_hits if sum(1 for r in rows if p in r["pairs"]) >= 2])
     ts = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    page = build_html(iso, rows, concepts, metric, ts)
+    page = build_html(iso, rows, concepts, metric, ts, excluded)
 
     out_dir = (Path(args.out).expanduser() if args.out else review_dir(iso)).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -736,7 +754,7 @@ def main():
     print(f"「股票-字母」格 {total} 个,平均 {total / len(rows):.2f} 个/只;字母列 {n_letter_cols}")
     print(f"「股票-组合」格 {pair_total} 个(去重后列 {n_pair_cols} 个,单只组合已省略)")
     print(f"总列数 {n_letter_cols + n_pair_cols}(空列与单只组合已省略)")
-    print(f"概念命中 {len(concepts)}/{len(rows)} 只")
+    print(f"概念命中 {sum(1 for r in rows if concepts.get(r['code']))}/{len(rows)} 只")
     print(f"输出 {local}  {sha16(local)}")
     print(f"主输出 {dest}  {sha16(dest)}")
     assert sha16(local) == sha16(dest), "双端 hash 不一致"
