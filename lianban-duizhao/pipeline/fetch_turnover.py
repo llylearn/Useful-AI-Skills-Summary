@@ -54,7 +54,9 @@ def tencent_turnover(code, date):
 def main():
     d = json.loads((BASE / "section_data.json").read_text("utf-8"))
     result = {"_source": "开盘啦[11](元);缺失时腾讯newfqkline[8](万元转元)，当日日K未发布时用腾讯同日qt[35]行情成交额(元)", "dates": {}}
-    for date, cards in ((d["cur_date"], d["cur_cards"]), (d["his_date"], d["his_cards"])):
+    for date, cards in ((d["cur_date"], d["cur_cards"]), (d.get("his_date"), d.get("his_cards", []))):
+        if not cards:
+            continue
         detail = fetch_detail(date)
         amounts, sources = {}, {}
         missing = []

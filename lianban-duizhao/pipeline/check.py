@@ -1,95 +1,160 @@
 # -*- coding: utf-8 -*-
-"""构建后自检(Python 层):
-1. compare 元数据与页面一致(对照日、共同数)
-2. 卡片数 = 当前 + 历史;共同卡 = 共同股 x 2
-3. 历史对照日早于周期起点;历史日 total <= MAX_HIS
-4. 每张卡都有 DETAIL;历史卡 zbc 为 "";标签<=2 且无代码/详情字样
-"""
-import json, re, sys, html, math
+"""梯队看板 Python 验收：今日卡、标签、周期、封单换算及历史组移除。"""
+import html
+import json
+import math
+import re
+import sys
 from pathlib import Path
+
 from build import seal_lines
+from leader_cycles import (FIRST_FIRST, SECOND_CATCH_UP, SECOND_SAME_BREAK,
+                           SELF_FIRST_LEADER_SECOND, SELF_SECOND_LEADER_FIRST)
 
 sys.stdout.reconfigure(encoding="utf-8")
 BASE = Path(__file__).resolve().parent
 
+
 def main():
-    d = json.loads((BASE / "section_data.json").read_text("utf-8"))
-    page = (BASE / f"对比看板_{d['cur_date']}.html").read_text("utf-8")
-
-    assert d["his_date"] in page, "对照日未写入页面"
-    assert d["his_date"] < d["cycle_start"], f'对照日 {d["his_date"]} 必须早于周期起点 {d["cycle_start"]}'
-
-    hist = json.loads((BASE / "kaipan_history.json").read_text("utf-8"))
+    data = json.loads((BASE / "section_data.json").read_text("utf-8"))
+    cards = data["cur_cards"]
+    page = (BASE / f'梯队看板_{data["cur_date"]}.html').read_text("utf-8")
     extra = json.loads((BASE / "stock_extra.json").read_text("utf-8"))
-    assert hist[d["his_date"]]["total"] <= d["max_his"], "历史日超过 MAX_HIS"
-    assert hist[d["his_date"]].get("detail") is True, "历史日缺详情"
+    assert not data.get("his_cards"), "不应再有历史对照卡组"
+    assert "<title>梯队看板 ·" in page and "<h1>梯队看板</h1>" in page
+    assert 'id="view-ladder"' in page and 'id="view-compare"' not in page
+    assert "今日对照" not in page and "共同涨停" not in page
+    assert 'class="c-cell his"' not in page and 'id="cCollapseBtn"' not in page
+    assert 'class="c-rg-row"' not in page, "地域不得再独占一行"
 
-    cards = re.findall(r'class="c-card[ "]', page)
-    n_exp = len(d["cur_cards"]) + len(d["his_cards"])
-    assert len(cards) == n_exp, f"卡片数 {len(cards)} != {n_exp}"
-    common = re.findall(r'class="c-card common"', page)
-    assert len(common) == d["n_common"] * 2, f"共同卡 {len(common)} != {d['n_common']}*2"
-    assert page.count('<div class="card-head"><h3 class="name stock-name">') == n_exp, "股名必须独占名称行"
-    assert '<div class="card-industry">' not in page, "卡片不应再显示股名下方的行业行"
-    assert 'class="ind tag tag-industry"' not in page, "卡片不应再渲染所属行业 tag"
-    assert 'id="cCollapseBtn"' in page and 'history-collapsed' in page, "缺少历史日收起功能"
-    n_boards = len({c["lb"] for c in d["cur_cards"] + d["his_cards"]})
-    board_rows = re.findall(r'<div class="row c-row" data-board="[^"]+" data-current-count="\d+">', page)
-    assert len(board_rows) == n_boards, "板数行缺少当日卡片计数"
+    n_cards = len(cards)
+    assert page.count('<article class="c-card') == n_cards, "卡片数不等于今日涨停数"
+    boards = {c["lb"] for c in cards}
+    assert page.count('<section class="ladder-row"') == len(boards), "板数分区不完整"
+    assert page.count('<div class="stat ') == 5, "hero 统计卡应为 5 张"
+    assert page.count('<div class="leader-tags">') == n_cards, "每张卡都必须保留老龙/指引标签行，包括空行"
 
-    assert '"zbc": ""' in page, "历史卡 zbc 应为空串(弹窗显示 —)"
-    assert "详情" not in page, "页面不应出现「详情」"
-    for c in d["cur_cards"] + d["his_cards"]:
-        assert len(c["tags"]) <= 2
-        assert "region" in c, f'{c["name"]} 缺地域字段'
-        if c["region"]:
-            region = html.escape(str(c["region"]), quote=True)
-            assert f'<span class="region tag tag-region">{region}</span>' in page, f'{c["name"]} 地域 tag 未写入页面'
-        for tag in c["tags"]:
-            tag_text = html.escape(str(tag), quote=True)
-            assert f'<span class="tag tag-concept">{tag_text}</span>' in page, f'{c["name"]} 概念 tag 未写入页面'
-        amount = c.get("order_amount")
-        turnover = c.get("turnover_amount")
-        pct = c.get("seal_turnover_pct")
+    old_expected = [c for c in cards if c.get("old_dragon_cycles")]
+    guide_expected = [c for c in cards if c.get("guide_leaders")]
+    second_expected = [c for c in cards if c.get("dragon_second")]
+    assert page.count('class="tag tag-old-dragon"') == len(old_expected), "老龙 tag 数不符"
+    assert page.count('class="tag tag-guide"') == len(guide_expected), "指引 tag 数不符"
+    assert page.count('class="tag tag-dragon-second"') == len(second_expected), "龙二 tag 数不符"
+    assert data["n_old_dragon"] == len(old_expected)
+    assert data["n_guide"] == len(guide_expected)
+    assert data["n_dragon_second"] == len(second_expected)
+
+    match = re.search(r"const DETAIL = (.*?);\n", page, re.S)
+    assert match, "缺少弹窗 DETAIL"
+    detail = json.loads(match.group(1))
+    assert len(detail) == n_cards
+
+    for card in cards:
+        key = f'cur_{card["code"]}'
+        assert key in detail, f'{card["name"]} 缺弹窗数据'
+        modal = detail[key]
+        old = card.get("old_dragon_cycles") or []
+        guides = card.get("guide_leaders") or []
+        seconds = card.get("dragon_second") or []
+        assert modal["old_dragon_cycles"] == old
+        assert modal["guide_leaders"] == guides
+        assert modal["dragon_second"] == seconds
+        for period in old:
+            assert period["start_date"] >= "2024-01-01", "老龙周期不得使用 2024 年前数据"
+            assert period["break_date"] > period["start_date"], "断板日必须晚于首板日"
+            assert period["last_board_date"] < period["break_date"]
+            assert period["lead_start"] >= period["start_date"]
+            assert period["lead_end"] <= period["last_board_date"]
+            assert period["max_lb"] >= 5 and period["lead_days"] >= 1, "龙头必须至少 5 连板"
+        leader_codes = {p["code"] for p in guides}
+        if guides:
+            first_first = [p for p in guides if p["relation"] == FIRST_FIRST]
+            self_second = [p for p in guides if p["relation"] == SELF_SECOND_LEADER_FIRST]
+            self_first = [p for p in guides if p["relation"] == SELF_FIRST_LEADER_SECOND]
+            qualified_types = []
+            if first_first:
+                by_start = {}
+                for period in first_first:
+                    by_start.setdefault(period["start_date"], set()).add(period["code"])
+                qualified_dates = {date for date, codes in by_start.items() if len(codes) >= 2}
+                assert qualified_dates, "首板×首板必须同一天至少两个不同龙头"
+                assert all(p["start_date"] in qualified_dates for p in first_first)
+                qualified_types.append(FIRST_FIRST)
+            for relation, rows in ((SELF_SECOND_LEADER_FIRST, self_second),
+                                   (SELF_FIRST_LEADER_SECOND, self_first)):
+                if rows:
+                    assert len({p["code"] for p in rows}) >= 2, f'{relation} 必须累计至少两个不同龙头'
+                    qualified_types.append(relation)
+            assert qualified_types, f'{card["name"]} 没有符合阈值的指引关系'
+            assert card["code"] not in leader_codes, "指引不能关联自己"
+        for period in guides:
+            assert period["start_date"] >= "2024-01-01"
+            assert period["break_date"] > period["start_date"]
+            assert period["max_lb"] >= 5, "指引关联的龙头也必须至少 5 连板"
+            assert period["name"] and period["range"] and period["relation_text"]
+            if period["relation"] == SELF_SECOND_LEADER_FIRST:
+                assert period["stock_date"] == period["start_date"] == period["leader_date"]
+            elif period["relation"] == SELF_FIRST_LEADER_SECOND:
+                assert period["stock_date"] == period["second_board_date"] == period["leader_date"]
+            else:
+                assert period["stock_date"] == period["start_date"] == period["leader_date"]
+        for relation in seconds:
+            leader, follower = relation["leader"], relation["follower"]
+            assert leader["max_lb"] >= 5 and leader["code"] != follower["code"]
+            assert follower["start_date"] == relation["leader_second_date"] == leader["second_board_date"]
+            assert follower["name"] == card["name"]
+            if relation["match_type"] == SECOND_SAME_BREAK:
+                assert follower["break_date"] == leader["break_date"]
+                assert follower["last_board_date"] == leader["last_board_date"]
+                assert follower["max_lb"] == leader["max_lb"] - 1
+            else:
+                assert relation["match_type"] == SECOND_CATCH_UP
+                assert relation["catch_up_date"] == leader["break_date"]
+                assert follower["max_lb"] >= leader["max_lb"]
+            assert leader["start_date"] and leader["break_date"] and follower["range"]
+
+        if card.get("region"):
+            text = html.escape(str(card["region"]), quote=True)
+            name = html.escape(str(card["name"]), quote=True)
+            expected_head = (f'<div class="card-head"><h3 class="name stock-name">{name}</h3>'
+                             f'<span class="card-region"><span class="region tag tag-region">{text}</span></span></div>')
+            assert expected_head in page, f'{card["name"]} 地域未放入名称行右侧容器'
+        for tag in card["tags"][:2]:
+            text = html.escape(str(tag), quote=True)
+            assert f'<span class="tag tag-concept">{text}</span>' in page
+        amount, turnover, pct = card.get("order_amount"), card.get("turnover_amount"), card.get("seal_turnover_pct")
         if amount is None or turnover is None:
-            assert pct is None, f'{c["name"]} 缺封单额或成交额时不应计算封成比'
+            assert pct is None
         else:
-            expected_pct = float(amount) / float(turnover) * 100
-            assert pct is not None and math.isclose(pct, expected_pct, rel_tol=1e-12), f'{c["name"]} 封单额/成交额换算错误'
-            assert re.search(r"\d+\.\d{2}%$", seal_lines(c)[2]), f'{c["name"]} 封成比未保留两位小数'
-        for line in seal_lines(c):
-            seal_line = html.escape(line, quote=True)
-            assert f'<span class="seal-line">{seal_line}</span>' in page, f'{c["name"]} 封单/成交/占比未写入卡片'
-        assert f'{c["side"]}_{c["code"]}' in page, f'{c["name"]} 缺 DETAIL'
-    seals = re.findall(r'class="seal"', page)
-    assert len(seals) == n_exp, f"封单区块 {len(seals)} != {n_exp}"
-    seal_line_count = len(re.findall(r'class="seal-line"', page))
-    assert seal_line_count == n_exp * 3, f"封单/成交/占比行 {seal_line_count} != {n_exp * 3}"
-    assert "万手" not in page and "亿手" not in page, "新看板不应再显示封单手数"
-    for empty_tag in ('class="region tag tag-region"></span>',
-                      'class="ind tag tag-industry"></span>',
-                      'class="tag tag-concept"></span>'):
-        assert empty_tag not in page, "页面不应出现空 tag"
-    for c in d["his_cards"]:
-        assert c["zbc"] is None
-    for c in d["cur_cards"]:
-        assert c["zbc"] is not None
+            expected = float(amount) / float(turnover) * 100
+            assert pct is not None and math.isclose(pct, expected, rel_tol=1e-12)
+            assert re.search(r"\d+\.\d{2}%$", seal_lines(card)[2])
+        for line in seal_lines(card):
+            assert f'<span class="seal-line">{html.escape(line, quote=True)}</span>' in page
 
+    if data["cur_date"] == "2026-12-04":
+        wx = next(c for c in cards if c["name"] == "万向德农")
+        assert any(r["leader"]["name"] == "海鸥住工" for r in wx["dragon_second"]), "万向德农应标记海鸥住工龙二关系"
+    assert page.count('class="seal"') == n_cards
+    assert page.count('class="seal-line"') == n_cards * 3
+    assert 'class="tag tag-industry"' not in page, "行业只应在弹窗，不应进入卡片"
+    assert extra.get("_date") == data["cur_date"], "概念/地域缓存日期不是今日"
     print("Python 层自检全部通过 ✓")
-    print(json.dumps({"hdate": d["his_date"], "n_common": d["n_common"],
-                      "cards": len(cards), "common_cards": len(common),
-                      "seal_blocks": len(seals), "seal_lines": seal_line_count,
-                      "turnover_ok": sum(c.get("turnover_amount") is not None for c in d["cur_cards"] + d["his_cards"]),
-                      "pct_ok": sum(c.get("seal_turnover_pct") is not None for c in d["cur_cards"] + d["his_cards"]),
-                      "extra_date": extra.get("_date"), "extra_src": extra.get("_src"),
-                      "extra_targets": len(extra.get("targets", {})),
-                      "current_tagged": sum(bool(c["tags"]) for c in d["cur_cards"]),
-                      "tag_fallback": d.get("n_tag_fallback"),
-                      "missing_industry": sum(not c.get("industry") for c in d["cur_cards"] + d["his_cards"]),
-                      "missing_region": sum(not c.get("region") for c in d["cur_cards"] + d["his_cards"]),
-                      "final_lb": sum(c.get("final_lb") is not None for c in d["his_cards"]),
-                      "max_cur": max(c["lb"] for c in d["cur_cards"]),
-                      "max_his_board": max(c["lb"] for c in d["his_cards"])}, ensure_ascii=False))
+    print(json.dumps({
+        "date": data["cur_date"], "cards": n_cards, "boards": len(boards),
+        "old_dragon": len(old_expected), "guide": len(guide_expected),
+        "dragon_second": len(second_expected),
+        "old_cycles": sum(len(c["old_dragon_cycles"]) for c in cards),
+        "guide_links": sum(len(c["guide_leaders"]) for c in cards),
+        "guide_first_first": sum(any(p["relation"] == FIRST_FIRST for p in c["guide_leaders"]) for c in cards),
+        "guide_self_second": sum(any(p["relation"] == SELF_SECOND_LEADER_FIRST for p in c["guide_leaders"]) for c in cards),
+        "guide_self_first": sum(any(p["relation"] == SELF_FIRST_LEADER_SECOND for p in c["guide_leaders"]) for c in cards),
+        "turnover_ok": sum(c.get("turnover_amount") is not None for c in cards),
+        "pct_ok": sum(c.get("seal_turnover_pct") is not None for c in cards),
+        "leader_cycle_count": data["leader_cycle_count"],
+        "extra_src": extra.get("_src"),
+    }, ensure_ascii=False))
+
 
 if __name__ == "__main__":
     main()

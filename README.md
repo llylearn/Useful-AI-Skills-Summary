@@ -1,25 +1,27 @@
 # Useful AI Skills Summary
 
-整理日期：2026-11-11（2026-12-02 更新）。此包汇总当前使用的 **7 个 Skill**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
+整理日期：2026-11-11（2026-12-04 更新）。此包汇总当前使用的 **8 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
 
 ## 技能总览
 
-| 技能 | 用途与触发示例 | 运行依赖 |
+| 技能目录 | 用途与触发示例 | 运行依赖 |
 |---|---|---|
 | `dsh-tui-guide` | 查询 dsh-tui 用法、配置、主题、迁移、CLI、VS Code 等 | 无第三方依赖；含中英文手册 |
-| `explain-code` | “讲解代码”“逐行解释这个文件”，以前端转后端视角讲代码 | 无 |
+| `explain-code` | “讲解代码”“逐句解释这个文件”，以前端转后端视角讲代码 | 无 |
 | `smart-sensing-youth-post` | “青年突击队推文”“智能感知项目宣传稿” | 无；事实不足时标【待补充】 |
 | `weekly-report` | 提供工作记录并要求“生成个人周报” | 无；仅明确要求时写 TXT |
 | `history-combo-derive` | “历史组合”“首板历史组合”，生成首板历史同日组合报告 | Python 3.8+、requests、Markdown、chardet；最新数据需网络 |
-| `lianban-duizhao` | “对比看板”“更新今日对照看板” | Python 3.8+、requests、websocket-client、chardet；最新数据需网络，验收需 Chrome |
-| `letter-hint` | “字母暗示”“名称暗示”，把当天**封至收盘**的涨停股按拼音首字母归到 a–z 单字母列 + 两字母组合列（不区分先后，`sc`=`cs`），输出单文件 HTML；列内按连板天数分段、段内按封单比排序，未回封整页排除，点个股看今日领涨概念 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
+| `lianban-duizhao` | 技能 id 为 **`tidui-kanban`**；“梯队看板”“今日梯队”，只保留今日梯队，含老龙/指引/龙二及周期弹窗 | Python 3.8+、requests、websocket-client、chardet、openpyxl；最新数据需网络，验收需 Chrome |
+| `letter-hint` | “字母暗示”“名称暗示”，封至收盘股票按拼音首字母和两字母组合归类 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
+| `fupan-a-share` | **“复盘A股”**，串行生成封板时间线 Excel、字母暗示 HTML、梯队看板 HTML | 编排技能；依赖 `seal-timeline`、`letter-hint`、`tidui-kanban` |
 
-这 7 个技能均来自本机 `~/.dsh/skills`。前 6 个为原有技能，`letter-hint` 为 2026-12-01 新增，
-2026-12-01 晚改为单文件 HTML（原先的 Excel 五表版本已停用）；2026-12-02 追加两字母组合列，
-同日再按实盘反馈改为只保留封至收盘、组合列不区分先后（`sc` 与 `cs` 合并），并加入浏览器验收脚本。
-所有技能的视觉/表格样式都在脚本或模板里写死（`letter-hint` 的样式在其 `pipeline/letter_hint.py` 的 `CSS` 常量），
-并在各 `SKILL.md` 的「样式规格（跨机复现）」小节给出具体数值，
-换机器不需要额外样式文件。
+### 2026-12-04 更新
+
+- 原对比看板已更名为 **梯队看板**，技能 id 改为 `tidui-kanban`；目录名 `lianban-duizhao` 仅为共享缓存兼容保留。
+- 页面只保留今日梯队；新增至少 5 板老龙、三类指引、逐日低一个身位的龙二，以及双方周期弹窗。
+- 地域与股名同行右对齐；老龙/指引/龙二共用固定标签行，空标签也保留；全部卡片尺寸统一。
+- 新增 `leader_cycles.py`、11 项算法测试和 `examples/梯队看板_2026-12-04.html`。
+- 新增 `fupan-a-share` 编排技能。**注意：`seal-timeline` 子技能不在本汇总包内，完整三件套运行前需另行安装。**
 
 ## 目录约定
 
@@ -34,19 +36,17 @@ Useful-AI-Skills-Summary/
 ├── smart-sensing-youth-post/
 ├── weekly-report/
 ├── history-combo-derive/
-├── lianban-duizhao/
-└── letter-hint/
+├── lianban-duizhao/           # SKILL.md 内 name: tidui-kanban
+├── letter-hint/
+└── fupan-a-share/
 ```
 
-每个技能根目录都应有 `SKILL.md` 和 `README.md`。A 股技能的脚本与数据位于各自 `pipeline/`；诊断脚本位于 `scripts/`。
-样式说明统一写在 `SKILL.md` 的「样式规格（跨机复现）」：看板以 `pipeline/template.html` 为唯一真源，
-字母暗示以 `pipeline/letter_hint.py` 的样式常量为唯一真源，换机器无需任何额外样式文件。
+每个技能根目录都应有 `SKILL.md` 和 `README.md`。A 股技能的脚本与数据位于各自 `pipeline/`；`fupan-a-share` 是编排入口，不复制子技能流水线。
 
 ## 迁移与安装
 
-1. 将整个 `Useful-AI-Skills-Summary` 文件夹复制到新机器。
-2. 阅读根目录和各技能的 `README.md`，特别是桌面、Chrome、交易日和权限注意事项。
-3. 确认 Python 3.8+ 可用，在本目录执行：
+1. 将整个文件夹复制到新机器，阅读根目录和各技能 README。
+2. 确认 Python 3.8+，在本目录执行：
 
 ```powershell
 # 预览，不写文件
@@ -58,15 +58,16 @@ python install.py --with-deps
 
 若 Windows 安装了 `py` 启动器，也可用 `py -3 install.py --with-deps`。可用 `--target <目录>` 改安装位置。同名技能默认跳过；只有明确要合并覆盖时才加 `--force`，目标目录中的额外文件不会被删除。
 
-4. 重新扫描技能或新开 DSH 会话，用 `/skills` 逐项确认。
-5. 在目标机重新创建依赖环境；不要复制原机 `.venv`。
+3. 重新扫描技能或新开 DSH 会话，用 `/skills` 确认。
+4. 在目标机重新创建依赖环境；不要复制原机 `.venv`。
+5. 使用“复盘A股”前，另行安装并验证 `seal-timeline`。
 
 ## 必须重新本地化
 
-- **桌面输出**：A 股脚本与周报落盘使用 `DESKTOP_DIR`。它是完整输出目录，不应照抄原电脑路径；例如 PowerShell 设置 `$env:DESKTOP_DIR = 'D:\实际目录\临时文件'`。
+- **桌面输出**：A 股脚本使用 `DESKTOP_DIR` 或 `REVIEW_DIR` 指定完整输出目录，不要照抄其他电脑路径。
 - **Python**：Windows 虚拟环境解释器为 `~/.dsh/skills/.venv/Scripts/python.exe`，Linux/macOS 为 `.venv/bin/python`。
-- **Chrome**：看板浏览器验收前安装 Chrome/Chromium，并将 `CHROME_BIN` 指向实际程序；不要默认添加 `--no-sandbox`。
-- **交易日**：`lianban-duizhao` 每日使用前更新 `fetch_kaipan.py` 的 `END/CUR_DATE`、`fetch_current.py` 的 `CUR_DATE`、`compare_section.py` 的 `CUR_DATE`。`END` 是前一交易日，不能误写为尚未发布数据的当天。
+- **Chrome**：浏览器验收前安装 Chrome/Chromium，并将 `CHROME_BIN` 指向实际程序；不要默认添加 `--no-sandbox`。
+- **交易日**：`lianban-duizhao` 每日使用前更新 `fetch_kaipan.py` 的 `END/CUR_DATE`、`fetch_current.py` 的 `CUR_DATE`、`compare_section.py` 的 `CUR_DATE`。`END` 是前一交易日。
 - **dsh-tui 手册**：新版本软件以目标机自带手册为准，本包是 2026-11-11 的参考快照。
 
 ## 校验与安全恢复
@@ -75,12 +76,10 @@ python install.py --with-deps
 # 只读完整性检查
 python verify_package.py
 
-# 对 history-combo-derive 做离线重建示例（输出到临时目录）
-& "$HOME\.dsh\skills\.venv\Scripts\python.exe" `
-  "$HOME\.dsh\skills\history-combo-derive\pipeline\derive.py" `
-  --date 20261111 --no-fetch --out "$env:TEMP\skills-check\history"
+# 梯队看板算法回归测试（不产生报告）
+& "$HOME\.dsh\skills\.venv\Scripts\python.exe" -m unittest -v test_leader_cycles.py
 
-# lianban-duizhao 可先用缓存执行 build.py、check.py、browser_check.py；
+# 有完整缓存时可运行 build.py、check.py、browser_check.py；
 # 运行前把 DESKTOP_DIR 指向临时验收目录，避免覆盖正式报告。
 ```
 
@@ -88,6 +87,6 @@ python verify_package.py
 
 ## 保留与排除
 
-保留了当前生效的技能定义、最新看板定版规则、脚本、模板、中英文手册、离线 JSON 数据和迁移说明。排除了 `.venv`、`__pycache__`、`.pyc`、Chrome profile、浏览器历史／登录数据、生成的旧 HTML 报告及凭据。
+保留当前生效的技能定义、最新梯队规则、算法测试、脚本、模板、中英文手册、离线 JSON 数据和迁移说明。排除 `.venv`、`__pycache__`、`.pyc`、Chrome profile、浏览器历史／登录数据、生成的旧 HTML 报告及凭据；`examples/` 中的定版实例例外。
 
 A 股缓存只是历史快照，不代表迁移当天的数据；报告仅用于历史复盘，不构成投资建议。

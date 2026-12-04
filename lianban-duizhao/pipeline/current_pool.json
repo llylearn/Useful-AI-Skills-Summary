@@ -1,316 +1,61 @@
 {
- "date": "2026-12-01",
- "total": 65,
+ "date": "2026-12-04",
+ "total": 37,
  "stocks": [
   {
-   "code": "000158",
-   "name": "常山北明",
-   "lb": 4,
+   "code": "000555",
+   "name": "神州信息",
+   "lb": 2,
    "first_time": "09:25",
    "last_time": "09:25:00",
-   "order_amount": 2220768839,
-   "close_price": 18.48,
+   "order_amount": 251135860,
+   "close_price": 11.8,
    "zbc": 0,
    "tags": [
     "IT服务Ⅱ"
    ],
-   "high_days": "10天5板",
+   "high_days": "6天3板",
    "bj": false
   },
   {
-   "code": "000766",
-   "name": "通化金马",
-   "lb": 3,
+   "code": "002226",
+   "name": "江南化工",
+   "lb": 2,
    "first_time": "09:25",
    "last_time": "09:25:00",
-   "order_amount": 121109409,
-   "close_price": 12.72,
+   "order_amount": 252034496,
+   "close_price": 7.46,
    "zbc": 0,
    "tags": [
-    "化学制药"
+    "化学制品"
    ],
-   "high_days": "7天4板",
+   "high_days": "2连板",
    "bj": false
   },
   {
-   "code": "002197",
-   "name": "证通电子",
-   "lb": 5,
+   "code": "002268",
+   "name": "电科网安",
+   "lb": 2,
    "first_time": "09:25",
    "last_time": "09:25:00",
-   "order_amount": 507641776,
-   "close_price": 9.39,
+   "order_amount": 251973593,
+   "close_price": 16.91,
    "zbc": 0,
    "tags": [
     "计算机设"
    ],
-   "high_days": "10天6板",
+   "high_days": "5天3板",
    "bj": false
   },
   {
-   "code": "002261",
-   "name": "拓维信息",
-   "lb": 4,
+   "code": "603038",
+   "name": "华立股份",
+   "lb": 1,
    "first_time": "09:25",
-   "last_time": "09:30:30",
-   "order_amount": 414390878,
-   "close_price": 27.91,
+   "last_time": "14:03:57",
+   "order_amount": 7593084,
+   "close_price": 13.06,
    "zbc": 1,
-   "tags": [
-    "软件开发"
-   ],
-   "high_days": "4连板",
-   "bj": false
-  },
-  {
-   "code": "600743",
-   "name": "华远控股",
-   "lb": 1,
-   "first_time": "09:25",
-   "last_time": "11:04:12",
-   "order_amount": 1097684,
-   "close_price": 1.97,
-   "zbc": 1,
-   "tags": [
-    "房地产服"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "603373",
-   "name": "安邦护卫",
-   "lb": 4,
-   "first_time": "09:25",
-   "last_time": "09:25:00",
-   "order_amount": 1449180,
-   "close_price": 43.65,
-   "zbc": 0,
-   "tags": [
-    "专业服务"
-   ],
-   "high_days": "4连板",
-   "bj": false
-  },
-  {
-   "code": "600738",
-   "name": "丽尚国潮",
-   "lb": 1,
-   "first_time": "09:25",
-   "last_time": "09:25:01",
-   "order_amount": 9115394,
-   "close_price": 3.98,
-   "zbc": 0,
-   "tags": [
-    "一般零售"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "603608",
-   "name": "天创股份",
-   "lb": 3,
-   "first_time": "09:25",
-   "last_time": "09:25:02",
-   "order_amount": 3565881,
-   "close_price": 17.91,
-   "zbc": 0,
-   "tags": [
-    "服装家纺"
-   ],
-   "high_days": "6天4板",
-   "bj": false
-  },
-  {
-   "code": "603739",
-   "name": "蔚蓝生物",
-   "lb": 3,
-   "first_time": "09:25",
-   "last_time": "09:25:02",
-   "order_amount": 5404538,
-   "close_price": 13.94,
-   "zbc": 0,
-   "tags": [
-    "化学制品"
-   ],
-   "high_days": "3连板",
-   "bj": false
-  },
-  {
-   "code": "605178",
-   "name": "时空科技",
-   "lb": 3,
-   "first_time": "09:25",
-   "last_time": "11:02:08",
-   "order_amount": 464560,
-   "close_price": 58.07,
-   "zbc": 2,
-   "tags": [
-    "专业工程"
-   ],
-   "high_days": "3连板",
-   "bj": false
-  },
-  {
-   "code": "600165",
-   "name": "宁科生物",
-   "lb": 2,
-   "first_time": "09:30",
-   "last_time": "09:30:02",
-   "order_amount": 3248555,
-   "close_price": 3.05,
-   "zbc": 0,
-   "tags": [
-    "化学制品"
-   ],
-   "high_days": "2连板",
-   "bj": false
-  },
-  {
-   "code": "600641",
-   "name": "先导基电",
-   "lb": 3,
-   "first_time": "09:30",
-   "last_time": "09:30:02",
-   "order_amount": 20570516,
-   "close_price": 33.59,
-   "zbc": 0,
-   "tags": [
-    "半导体"
-   ],
-   "high_days": "3连板",
-   "bj": false
-  },
-  {
-   "code": "600381",
-   "name": "青海春天",
-   "lb": 2,
-   "first_time": "09:30",
-   "last_time": "09:30:20",
-   "order_amount": 1837904,
-   "close_price": 4.64,
-   "zbc": 0,
-   "tags": [
-    "食品加工"
-   ],
-   "high_days": "2连板",
-   "bj": false
-  },
-  {
-   "code": "603067",
-   "name": "振华股份",
-   "lb": 1,
-   "first_time": "09:30",
-   "last_time": "09:30:37",
-   "order_amount": 4136250,
-   "close_price": 22.06,
-   "zbc": 0,
-   "tags": [
-    "化学原料"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "003029",
-   "name": "吉大正元",
-   "lb": 2,
-   "first_time": "09:30",
-   "last_time": "09:32:57",
-   "order_amount": 40518030,
-   "close_price": 18.3,
-   "zbc": 2,
-   "tags": [
-    "软件开发"
-   ],
-   "high_days": "2连板",
-   "bj": false
-  },
-  {
-   "code": "000026",
-   "name": "飞亚达",
-   "lb": 3,
-   "first_time": "09:30",
-   "last_time": "09:30:54",
-   "order_amount": 81205210,
-   "close_price": 26.46,
-   "zbc": 0,
-   "tags": [
-    "饰品"
-   ],
-   "high_days": "7天4板",
-   "bj": false
-  },
-  {
-   "code": "002076",
-   "name": "星光股份",
-   "lb": 1,
-   "first_time": "09:31",
-   "last_time": "10:15:12",
-   "order_amount": 18187637,
-   "close_price": 2.21,
-   "zbc": 4,
-   "tags": [
-    "照明设备"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "603009",
-   "name": "北特科技",
-   "lb": 3,
-   "first_time": "09:31",
-   "last_time": "14:48:35",
-   "order_amount": 87440,
-   "close_price": 54.65,
-   "zbc": 52,
-   "tags": [
-    "汽车零部"
-   ],
-   "high_days": "7天4板",
-   "bj": false
-  },
-  {
-   "code": "603500",
-   "name": "祥和实业",
-   "lb": 2,
-   "first_time": "09:32",
-   "last_time": "09:34:00",
-   "order_amount": 2190700,
-   "close_price": 11.53,
-   "zbc": 1,
-   "tags": [
-    "轨交设备"
-   ],
-   "high_days": "2连板",
-   "bj": false
-  },
-  {
-   "code": "002265",
-   "name": "建设工业",
-   "lb": 1,
-   "first_time": "09:32",
-   "last_time": "09:32:51",
-   "order_amount": 94017885,
-   "close_price": 22.65,
-   "zbc": 0,
-   "tags": [
-    "汽车零部"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "002457",
-   "name": "青龙管业",
-   "lb": 1,
-   "first_time": "09:32",
-   "last_time": "09:32:54",
-   "order_amount": 60622738,
-   "close_price": 10.09,
-   "zbc": 0,
    "tags": [
     "装修建材"
    ],
@@ -318,104 +63,29 @@
    "bj": false
   },
   {
-   "code": "603061",
-   "name": "金海通",
+   "code": "603838",
+   "name": "四通股份",
+   "lb": 1,
+   "first_time": "09:25",
+   "last_time": "09:25:00",
+   "order_amount": 8356428,
+   "close_price": 12.86,
+   "zbc": 0,
+   "tags": [
+    "家居用品"
+   ],
+   "high_days": "首板",
+   "bj": false
+  },
+  {
+   "code": "600198",
+   "name": "大唐电信",
    "lb": 3,
-   "first_time": "09:32",
-   "last_time": "14:56:43",
-   "order_amount": 207639,
-   "close_price": 230.71,
-   "zbc": 10,
-   "tags": [
-    "半导体"
-   ],
-   "high_days": "3连板",
-   "bj": false
-  },
-  {
-   "code": "000504",
-   "name": "南华生物",
-   "lb": 1,
-   "first_time": "09:33",
-   "last_time": "09:33:27",
-   "order_amount": 70912725,
-   "close_price": 7.71,
-   "zbc": 0,
-   "tags": [
-    "医疗服务"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "002868",
-   "name": "绿康生化",
-   "lb": 1,
-   "first_time": "09:33",
-   "last_time": "09:33:39",
-   "order_amount": 29208437,
-   "close_price": 18.02,
-   "zbc": 0,
-   "tags": [
-    "动物保健"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "605378",
-   "name": "野马电池",
-   "lb": 1,
-   "first_time": "09:35",
-   "last_time": "09:35:00",
-   "order_amount": 1933750,
-   "close_price": 16.25,
-   "zbc": 0,
-   "tags": [
-    "电池"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "603306",
-   "name": "华懋科技",
-   "lb": 3,
-   "first_time": "09:35",
-   "last_time": "13:04:26",
-   "order_amount": 2267089,
-   "close_price": 47.93,
-   "zbc": 4,
-   "tags": [
-    "汽车零部"
-   ],
-   "high_days": "3连板",
-   "bj": false
-  },
-  {
-   "code": "002900",
-   "name": "哈三联",
-   "lb": 1,
-   "first_time": "09:35",
-   "last_time": "09:35:42",
-   "order_amount": 74841942,
-   "close_price": 10.57,
-   "zbc": 0,
-   "tags": [
-    "化学制药"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "002281",
-   "name": "光迅科技",
-   "lb": 3,
-   "first_time": "09:36",
-   "last_time": "14:41:30",
-   "order_amount": 157388283,
-   "close_price": 105.34,
-   "zbc": 6,
+   "first_time": "09:25",
+   "last_time": "10:42:28",
+   "order_amount": 7713630,
+   "close_price": 8.01,
+   "zbc": 2,
    "tags": [
     "通信设备"
    ],
@@ -423,194 +93,179 @@
    "bj": false
   },
   {
-   "code": "002742",
-   "name": "冀衡医药",
-   "lb": 1,
-   "first_time": "09:37",
-   "last_time": "09:37:21",
-   "order_amount": 50456880,
-   "close_price": 3.6,
-   "zbc": 0,
-   "tags": [
-    "化学制药"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "000518",
-   "name": "四环生物",
-   "lb": 1,
-   "first_time": "09:38",
-   "last_time": "09:38:12",
-   "order_amount": 7474031,
-   "close_price": 3.06,
-   "zbc": 0,
-   "tags": [
-    "生物制品"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "603186",
-   "name": "华正新材",
+   "code": "603232",
+   "name": "格尔软件",
    "lb": 3,
-   "first_time": "09:40",
-   "last_time": "13:02:37",
-   "order_amount": 10457640,
-   "close_price": 151.56,
-   "zbc": 6,
-   "tags": [
-    "元件"
-   ],
-   "high_days": "3连板",
-   "bj": false
-  },
-  {
-   "code": "002166",
-   "name": "莱茵生物",
-   "lb": 1,
-   "first_time": "09:41",
-   "last_time": "14:38:00",
-   "order_amount": 3718187,
-   "close_price": 6.42,
-   "zbc": 7,
-   "tags": [
-    "化学制品"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "600505",
-   "name": "西昌电力",
-   "lb": 1,
-   "first_time": "09:43",
-   "last_time": "09:43:27",
-   "order_amount": 2185229,
-   "close_price": 9.53,
+   "first_time": "09:25",
+   "last_time": "09:25:01",
+   "order_amount": 29209960,
+   "close_price": 19.37,
    "zbc": 0,
    "tags": [
-    "电力"
+    "软件开发"
    ],
-   "high_days": "首板",
+   "high_days": "5天4板",
    "bj": false
   },
   {
-   "code": "600130",
-   "name": "波导股份",
+   "code": "600120",
+   "name": "浙江东方",
    "lb": 1,
-   "first_time": "09:43",
-   "last_time": "13:13:43",
-   "order_amount": 1057716,
-   "close_price": 3.96,
-   "zbc": 2,
+   "first_time": "09:30",
+   "last_time": "14:54:42",
+   "order_amount": 328440,
+   "close_price": 4.6,
+   "zbc": 10,
    "tags": [
-    "消费电子"
+    "多元金融"
    ],
    "high_days": "首板",
    "bj": false
   },
   {
-   "code": "000823",
-   "name": "超声电子",
-   "lb": 1,
-   "first_time": "09:52",
-   "last_time": "14:50:33",
-   "order_amount": 70919695,
-   "close_price": 24.24,
-   "zbc": 3,
-   "tags": [
-    "元件"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "002585",
-   "name": "双星新材",
-   "lb": 1,
-   "first_time": "09:56",
-   "last_time": "09:56:39",
-   "order_amount": 103949832,
-   "close_price": 8.67,
+   "code": "001255",
+   "name": "博菲电气",
+   "lb": 2,
+   "first_time": "09:31",
+   "last_time": "09:31:21",
+   "order_amount": 123116515,
+   "close_price": 25.51,
    "zbc": 0,
    "tags": [
     "塑料"
    ],
+   "high_days": "2连板",
+   "bj": false
+  },
+  {
+   "code": "000521",
+   "name": "长虹美菱",
+   "lb": 1,
+   "first_time": "09:31",
+   "last_time": "09:31:48",
+   "order_amount": 133497999,
+   "close_price": 5.02,
+   "zbc": 0,
+   "tags": [
+    "白色家电"
+   ],
    "high_days": "首板",
    "bj": false
   },
   {
-   "code": "300563",
-   "name": "神宇股份",
+   "code": "600571",
+   "name": "信雅达",
    "lb": 1,
-   "first_time": "10:03",
-   "last_time": "10:46:09",
-   "order_amount": 65966917,
-   "close_price": 24.6,
+   "first_time": "09:32",
+   "last_time": "11:29:29",
+   "order_amount": 408358,
+   "close_price": 10.69,
+   "zbc": 7,
+   "tags": [
+    "IT服务Ⅱ"
+   ],
+   "high_days": "首板",
+   "bj": false
+  },
+  {
+   "code": "002086",
+   "name": "东方海洋",
+   "lb": 1,
+   "first_time": "09:34",
+   "last_time": "10:00:24",
+   "order_amount": 129989304,
+   "close_price": 4.91,
    "zbc": 3,
    "tags": [
-    "通信设备"
+    "农产品加"
    ],
    "high_days": "首板",
    "bj": false
   },
   {
-   "code": "300984",
-   "name": "金沃股份",
-   "lb": 2,
-   "first_time": "10:08",
-   "last_time": "13:47:21",
-   "order_amount": 23302096,
-   "close_price": 37.52,
-   "zbc": 20,
+   "code": "600171",
+   "name": "上海贝岭",
+   "lb": 1,
+   "first_time": "09:37",
+   "last_time": "13:58:43",
+   "order_amount": 4053462,
+   "close_price": 21.63,
+   "zbc": 1,
    "tags": [
-    "通用设备"
+    "半导体"
    ],
-   "high_days": "2连板",
+   "high_days": "首板",
    "bj": false
   },
   {
-   "code": "000716",
-   "name": "黑芝麻",
+   "code": "605018",
+   "name": "长华集团",
+   "lb": 1,
+   "first_time": "09:38",
+   "last_time": "13:49:04",
+   "order_amount": 1494064,
+   "close_price": 13.06,
+   "zbc": 7,
+   "tags": [
+    "汽车零部"
+   ],
+   "high_days": "首板",
+   "bj": false
+  },
+  {
+   "code": "688489",
+   "name": "三未信安",
    "lb": 2,
-   "first_time": "10:08",
-   "last_time": "10:15:00",
-   "order_amount": 52064152,
-   "close_price": 6.05,
+   "first_time": "09:38",
+   "last_time": "14:51:37",
+   "order_amount": 1113645,
+   "close_price": 49.61,
+   "zbc": 1,
+   "tags": [
+    "计算机设"
+   ],
+   "high_days": "5天3板",
+   "bj": false
+  },
+  {
+   "code": "002298",
+   "name": "中电鑫龙",
+   "lb": 1,
+   "first_time": "09:39",
+   "last_time": "09:39:45",
+   "order_amount": 134317054,
+   "close_price": 8.69,
+   "zbc": 0,
+   "tags": [
+    "电网设备"
+   ],
+   "high_days": "首板",
+   "bj": false
+  },
+  {
+   "code": "688081",
+   "name": "兴图新科",
+   "lb": 1,
+   "first_time": "09:39",
+   "last_time": "10:05:17",
+   "order_amount": 2264478,
+   "close_price": 25.22,
    "zbc": 2,
    "tags": [
-    "休闲食品"
-   ],
-   "high_days": "2连板",
-   "bj": false
-  },
-  {
-   "code": "002105",
-   "name": "信隆健康",
-   "lb": 1,
-   "first_time": "10:15",
-   "last_time": "10:15:54",
-   "order_amount": 42651999,
-   "close_price": 5.13,
-   "zbc": 0,
-   "tags": [
-    "摩托车及"
+    "军工电子"
    ],
    "high_days": "首板",
    "bj": false
   },
   {
-   "code": "002943",
-   "name": "宇晶股份",
+   "code": "002026",
+   "name": "山东威达",
    "lb": 1,
-   "first_time": "10:18",
-   "last_time": "10:18:39",
-   "order_amount": 63296845,
-   "close_price": 26.95,
-   "zbc": 0,
+   "first_time": "09:41",
+   "last_time": "11:27:09",
+   "order_amount": 101515291,
+   "close_price": 16.08,
+   "zbc": 3,
    "tags": [
     "通用设备"
    ],
@@ -618,149 +273,104 @@
    "bj": false
   },
   {
-   "code": "603711",
-   "name": "香飘飘",
+   "code": "000066",
+   "name": "中国长城",
    "lb": 1,
-   "first_time": "10:21",
-   "last_time": "10:21:20",
-   "order_amount": 1706960,
-   "close_price": 11.23,
-   "zbc": 0,
-   "tags": [
-    "饮料乳品"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "001318",
-   "name": "阳光乳业",
-   "lb": 1,
-   "first_time": "10:22",
-   "last_time": "10:36:18",
-   "order_amount": 28497480,
-   "close_price": 13.2,
+   "first_time": "09:42",
+   "last_time": "10:38:27",
+   "order_amount": 248531795,
+   "close_price": 14.17,
    "zbc": 1,
    "tags": [
-    "饮料乳品"
+    "计算机设"
    ],
    "high_days": "首板",
    "bj": false
   },
   {
-   "code": "002992",
-   "name": "宝明科技",
+   "code": "600410",
+   "name": "华胜天成",
    "lb": 1,
-   "first_time": "10:45",
-   "last_time": "10:45:27",
-   "order_amount": 49961616,
-   "close_price": 28.74,
-   "zbc": 0,
+   "first_time": "09:42",
+   "last_time": "11:26:02",
+   "order_amount": 47795000,
+   "close_price": 27.5,
+   "zbc": 4,
    "tags": [
-    "光学光电"
+    "IT服务Ⅱ"
    ],
    "high_days": "首板",
    "bj": false
   },
   {
-   "code": "002968",
-   "name": "新大正",
-   "lb": 1,
-   "first_time": "10:48",
-   "last_time": "10:57:57",
-   "order_amount": 12231763,
-   "close_price": 8.51,
+   "code": "000545",
+   "name": "金浦钛业",
+   "lb": 2,
+   "first_time": "09:44",
+   "last_time": "09:47:33",
+   "order_amount": 16635839,
+   "close_price": 2.2,
    "zbc": 1,
    "tags": [
-    "房地产服"
+    "化学原料"
    ],
-   "high_days": "首板",
+   "high_days": "2连板",
    "bj": false
   },
   {
-   "code": "002165",
-   "name": "红 宝 丽",
+   "code": "688709",
+   "name": "成都华微",
    "lb": 1,
-   "first_time": "10:53",
-   "last_time": "13:08:03",
-   "order_amount": 60398384,
-   "close_price": 7.52,
-   "zbc": 1,
+   "first_time": "09:44",
+   "last_time": "14:02:46",
+   "order_amount": 1008312,
+   "close_price": 25.24,
+   "zbc": 4,
    "tags": [
-    "化学制品"
+    "半导体"
    ],
    "high_days": "首板",
    "bj": false
   },
   {
-   "code": "605033",
-   "name": "美邦股份",
-   "lb": 1,
-   "first_time": "10:53",
-   "last_time": "10:54:38",
-   "order_amount": 802275,
-   "close_price": 16.89,
-   "zbc": 1,
+   "code": "603169",
+   "name": "兰石重装",
+   "lb": 2,
+   "first_time": "09:51",
+   "last_time": "11:22:49",
+   "order_amount": 726180,
+   "close_price": 5.7,
+   "zbc": 3,
    "tags": [
-    "农化制品"
+    "专用设备"
    ],
-   "high_days": "首板",
+   "high_days": "2连板",
    "bj": false
   },
   {
-   "code": "000002",
-   "name": "万  科Ａ",
+   "code": "000628",
+   "name": "高新发展",
    "lb": 1,
-   "first_time": "11:04",
-   "last_time": "11:04:54",
-   "order_amount": 66659547,
-   "close_price": 3.15,
-   "zbc": 0,
+   "first_time": "10:01",
+   "last_time": "10:19:54",
+   "order_amount": 105521191,
+   "close_price": 55.47,
+   "zbc": 2,
    "tags": [
-    "房地产开"
+    "房屋建设"
    ],
    "high_days": "首板",
    "bj": false
   },
   {
-   "code": "000544",
-   "name": "中原环保",
+   "code": "603919",
+   "name": "金徽酒",
    "lb": 1,
-   "first_time": "11:12",
-   "last_time": "11:12:33",
-   "order_amount": 117151080,
-   "close_price": 7.29,
-   "zbc": 0,
-   "tags": [
-    "环境治理"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "000525",
-   "name": "红太阳",
-   "lb": 1,
-   "first_time": "11:24",
-   "last_time": "11:24:57",
-   "order_amount": 55992682,
-   "close_price": 4.71,
-   "zbc": 0,
-   "tags": [
-    "农化制品"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "000995",
-   "name": "皇台酒业",
-   "lb": 1,
-   "first_time": "13:11",
-   "last_time": "13:11:06",
-   "order_amount": 39230028,
-   "close_price": 16.18,
-   "zbc": 0,
+   "first_time": "10:15",
+   "last_time": "14:10:15",
+   "order_amount": 813560,
+   "close_price": 17.2,
+   "zbc": 3,
    "tags": [
     "白酒Ⅱ"
    ],
@@ -768,211 +378,181 @@
    "bj": false
   },
   {
-   "code": "688592",
-   "name": "司南导航",
-   "lb": 1,
-   "first_time": "13:43",
-   "last_time": "13:43:15",
-   "order_amount": 1064285,
-   "close_price": 21.25,
-   "zbc": 0,
-   "tags": [
-    "通信设备"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "605003",
-   "name": "众望布艺",
-   "lb": 1,
-   "first_time": "13:48",
-   "last_time": "14:22:19",
-   "order_amount": 404640,
-   "close_price": 22.48,
-   "zbc": 1,
-   "tags": [
-    "服装家纺"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "001233",
-   "name": "海安集团",
-   "lb": 1,
-   "first_time": "13:50",
-   "last_time": "13:50:33",
-   "order_amount": 55377280,
-   "close_price": 44.8,
-   "zbc": 0,
-   "tags": [
-    "汽车零部"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "000831",
-   "name": "中国稀土",
-   "lb": 1,
-   "first_time": "13:54",
-   "last_time": "13:54:33",
-   "order_amount": 411219651,
-   "close_price": 43.49,
-   "zbc": 0,
-   "tags": [
-    "小金属"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "600259",
-   "name": "中稀有色",
-   "lb": 1,
-   "first_time": "14:06",
-   "last_time": "14:06:31",
-   "order_amount": 10843756,
-   "close_price": 58.52,
-   "zbc": 0,
-   "tags": [
-    "小金属"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "301141",
-   "name": "中科磁业",
-   "lb": 1,
-   "first_time": "14:07",
-   "last_time": "14:07:18",
-   "order_amount": 40713660,
-   "close_price": 38.1,
-   "zbc": 0,
-   "tags": [
-    "金属新材"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "600392",
-   "name": "盛和资源",
-   "lb": 1,
-   "first_time": "14:07",
-   "last_time": "14:07:26",
-   "order_amount": 6753054,
-   "close_price": 15.51,
-   "zbc": 0,
-   "tags": [
-    "小金属"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "920505",
-   "name": "九菱科技",
-   "lb": 1,
-   "first_time": "14:07",
-   "last_time": "14:07:54",
-   "order_amount": 17687952,
-   "close_price": 28.28,
-   "zbc": 0,
-   "tags": [
-    "通用设备"
-   ],
-   "high_days": "首板",
-   "bj": true
-  },
-  {
-   "code": "600111",
-   "name": "北方稀土",
-   "lb": 1,
-   "first_time": "14:08",
-   "last_time": "14:08:04",
-   "order_amount": 16195160,
-   "close_price": 35.83,
-   "zbc": 0,
-   "tags": [
-    "小金属"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "600980",
-   "name": "北矿科技",
-   "lb": 1,
-   "first_time": "14:14",
-   "last_time": "14:14:35",
-   "order_amount": 2678136,
-   "close_price": 18.12,
-   "zbc": 1,
-   "tags": [
-    "专用设备"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "000711",
-   "name": "京蓝科技",
-   "lb": 1,
-   "first_time": "14:15",
-   "last_time": "14:15:18",
-   "order_amount": 73082736,
-   "close_price": 4.86,
-   "zbc": 0,
-   "tags": [
-    "环境治理"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "603072",
-   "name": "天和磁材",
-   "lb": 1,
-   "first_time": "14:16",
-   "last_time": "14:16:58",
-   "order_amount": 633696,
-   "close_price": 28.29,
-   "zbc": 0,
-   "tags": [
-    "金属新材"
-   ],
-   "high_days": "首板",
-   "bj": false
-  },
-  {
-   "code": "600366",
-   "name": "宁波韵升",
-   "lb": 1,
-   "first_time": "14:18",
-   "last_time": "14:26:13",
-   "order_amount": 1964160,
-   "close_price": 10.23,
+   "code": "000536",
+   "name": "华映科技",
+   "lb": 3,
+   "first_time": "10:15",
+   "last_time": "14:23:54",
+   "order_amount": 53245322,
+   "close_price": 3.97,
    "zbc": 2,
    "tags": [
-    "金属新材"
+    "光学光电"
+   ],
+   "high_days": "3连板",
+   "bj": false
+  },
+  {
+   "code": "002855",
+   "name": "捷荣技术",
+   "lb": 1,
+   "first_time": "10:17",
+   "last_time": "10:17:06",
+   "order_amount": 21603808,
+   "close_price": 11.92,
+   "zbc": 0,
+   "tags": [
+    "消费电子"
    ],
    "high_days": "首板",
    "bj": false
   },
   {
-   "code": "000993",
-   "name": "闽东电力",
+   "code": "688656",
+   "name": "浩欧博",
    "lb": 1,
-   "first_time": "14:30",
-   "last_time": "14:30:15",
-   "order_amount": 62199564,
-   "close_price": 12.67,
+   "first_time": "10:20",
+   "last_time": "14:08:31",
+   "order_amount": 606549,
+   "close_price": 121.48,
+   "zbc": 1,
+   "tags": [
+    "医疗器械"
+   ],
+   "high_days": "首板",
+   "bj": false
+  },
+  {
+   "code": "600371",
+   "name": "万向德农",
+   "lb": 1,
+   "first_time": "10:21",
+   "last_time": "13:15:49",
+   "order_amount": 2839023,
+   "close_price": 13.31,
+   "zbc": 1,
+   "tags": [
+    "种植业"
+   ],
+   "high_days": "首板",
+   "bj": false
+  },
+  {
+   "code": "000417",
+   "name": "合百集团",
+   "lb": 1,
+   "first_time": "10:27",
+   "last_time": "13:05:12",
+   "order_amount": 30571038,
+   "close_price": 6.18,
+   "zbc": 2,
+   "tags": [
+    "一般零售"
+   ],
+   "high_days": "首板",
+   "bj": false
+  },
+  {
+   "code": "002042",
+   "name": "华孚时尚",
+   "lb": 1,
+   "first_time": "10:52",
+   "last_time": "10:52:18",
+   "order_amount": 102020286,
+   "close_price": 4.3,
    "zbc": 0,
    "tags": [
-    "电力"
+    "纺织制造"
+   ],
+   "high_days": "首板",
+   "bj": false
+  },
+  {
+   "code": "600839",
+   "name": "四川长虹",
+   "lb": 1,
+   "first_time": "13:02",
+   "last_time": "13:02:36",
+   "order_amount": 41211200,
+   "close_price": 8.6,
+   "zbc": 0,
+   "tags": [
+    "黑色家电"
+   ],
+   "high_days": "首板",
+   "bj": false
+  },
+  {
+   "code": "300366",
+   "name": "创意信息",
+   "lb": 1,
+   "first_time": "13:05",
+   "last_time": "13:05:39",
+   "order_amount": 92049588,
+   "close_price": 8.28,
+   "zbc": 0,
+   "tags": [
+    "软件开发"
+   ],
+   "high_days": "首板",
+   "bj": false
+  },
+  {
+   "code": "002889",
+   "name": "东方嘉盛",
+   "lb": 1,
+   "first_time": "13:15",
+   "last_time": "13:45:39",
+   "order_amount": 36834479,
+   "close_price": 15.33,
+   "zbc": 2,
+   "tags": [
+    "物流"
+   ],
+   "high_days": "首板",
+   "bj": false
+  },
+  {
+   "code": "600895",
+   "name": "张江高科",
+   "lb": 1,
+   "first_time": "13:47",
+   "last_time": "14:29:40",
+   "order_amount": 2369068,
+   "close_price": 31.42,
+   "zbc": 4,
+   "tags": [
+    "房地产开"
+   ],
+   "high_days": "首板",
+   "bj": false
+  },
+  {
+   "code": "002959",
+   "name": "小熊电器",
+   "lb": 1,
+   "first_time": "13:51",
+   "last_time": "14:07:36",
+   "order_amount": 14721697,
+   "close_price": 38.45,
+   "zbc": 1,
+   "tags": [
+    "小家电"
+   ],
+   "high_days": "首板",
+   "bj": false
+  },
+  {
+   "code": "600156",
+   "name": "华升股份",
+   "lb": 1,
+   "first_time": "14:21",
+   "last_time": "14:44:39",
+   "order_amount": 1205523,
+   "close_price": 8.91,
+   "zbc": 4,
+   "tags": [
+    "纺织制造"
    ],
    "high_days": "首板",
    "bj": false

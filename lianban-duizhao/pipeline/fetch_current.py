@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-CUR_DATE = "2026-12-01"
+CUR_DATE = "2026-12-04"
 BASE = Path(__file__).resolve().parent
 
 def is_bj(code):

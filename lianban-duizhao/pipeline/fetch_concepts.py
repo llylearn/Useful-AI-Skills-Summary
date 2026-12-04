@@ -249,7 +249,11 @@ def main():
 
     save(date, src, targets)
     miss_profile = [c for c, v in targets.items() if not v["industry"] or not v["region"]]
-    if src in ("em", "emweb"):
+    # 限流时逐只 stock/get 会按“重试次数 × 超时”卡上几十分钟；先用一只高流动性股票探测。
+    profile_alive = not miss_profile or _get(
+        f"{PROFILE_BASE}/api/qt/stock/get",
+        {"secid": "1.600000", "fields": "f57,f58"}, tries=1) is not None
+    if src in ("em", "emweb") and profile_alive:
         for i, code in enumerate(miss_profile):
             profile = profile_of(code)
             targets[code]["industry"] = targets[code]["industry"] or profile["industry"]
@@ -260,7 +264,7 @@ def main():
             time.sleep(0.2)
         print(f"行业/地域补齐 {len(miss_profile)} 只")
     elif miss_profile:
-        print(f"push2 限流,{len(miss_profile)} 只股票缺失的行业/地域留空(解封后重跑本脚本补齐)")
+        print(f"行情资料接口限流,{len(miss_profile)} 只股票跳过逐只资料补齐;接着运行 fill_profile_dc.py 批量兜底")
 
     save(date, src, targets)
     empty_c = sum(1 for c in cur_codes if not targets[c]["concepts"])

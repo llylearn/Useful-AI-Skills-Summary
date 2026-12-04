@@ -1,26 +1,21 @@
 # -*- coding: utf-8 -*-
-"""浏览器层自检(headless Chrome + CDP):
-- 1440 / 390 两档宽度查横向溢出
-- .c-card 数量 = 当前+历史;.c-card.common = 共同股 x 2
-- 地域/概念 tag / 封单行 / 终N板 / 共同涨停胶囊 / 板数轴 数量；卡片不显示行业
-- .tags 与 .seal 无横向溢出;地域在输赢前、封单行在两者与概念之间
-- 配色: 白底、共同卡 2px 蓝框、地域蓝/行业琥珀/概念橙
-- 点历史最高板卡:zbc 显示 —、几天几板非空;点当前最高板卡:zbc 显示 N 次
-- 聚焦共同票、历史日收起/展开可切换;页面无 JS 报错
-"""
-import json, os, shutil, subprocess, sys, time, urllib.request
+"""梯队看板 Headless Chrome 验收：布局、tag、老龙/指引弹窗及 JS。"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
 from pathlib import Path
+
+import websocket
 
 sys.stdout.reconfigure(encoding="utf-8")
 BASE = Path(__file__).resolve().parent
-CHROME = (os.environ.get("CHROME_BIN")
-          or shutil.which("google-chrome") or shutil.which("google-chrome-stable")
-          or shutil.which("chromium") or shutil.which("chrome")
-          or ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-              if Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").exists() else None))
+CHROME = (os.environ.get("CHROME_BIN") or shutil.which("google-chrome")
+          or shutil.which("google-chrome-stable") or shutil.which("chromium") or shutil.which("chrome"))
 PORT = 9223
-
-import websocket
 
 
 def ev(ws, expr, mid=[0]):
@@ -28,35 +23,34 @@ def ev(ws, expr, mid=[0]):
     ws.send(json.dumps({"id": mid[0], "method": "Runtime.evaluate",
                         "params": {"expression": expr, "returnByValue": True}}))
     while True:
-        m = json.loads(ws.recv())
-        if m.get("id") == mid[0]:
-            r = m.get("result", {}).get("result", {})
-            if m.get("result", {}).get("exceptionDetails"):
-                raise AssertionError("JS 异常: " + json.dumps(m["result"]["exceptionDetails"], ensure_ascii=False)[:300])
-            return r.get("value")
+        message = json.loads(ws.recv())
+        if message.get("id") == mid[0]:
+            if message.get("result", {}).get("exceptionDetails"):
+                raise AssertionError("JS 异常: " + json.dumps(message["result"]["exceptionDetails"], ensure_ascii=False)[:400])
+            return message.get("result", {}).get("result", {}).get("value")
 
 
-def set_width(ws, w, mid=[1000]):
+def set_width(ws, width, mid=[1000]):
     mid[0] += 1
     ws.send(json.dumps({"id": mid[0], "method": "Emulation.setDeviceMetricsOverride",
-                        "params": {"width": w, "height": 900, "deviceScaleFactor": 1, "mobile": w < 500}}))
+                        "params": {"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": width < 500}}))
     while True:
-        m = json.loads(ws.recv())
-        if m.get("id") == mid[0]:
+        message = json.loads(ws.recv())
+        if message.get("id") == mid[0]:
             return
 
 
 def main():
     if not CHROME:
-        raise SystemExit("未找到 Chrome；请安装 google-chrome 或设置 CHROME_BIN")
-    d = json.loads((BASE / "section_data.json").read_text("utf-8"))
-    url = (BASE / f"对比看板_{d['cur_date']}.html").as_uri()
+        raise SystemExit("未找到 Chrome；请设置 CHROME_BIN")
+    data = json.loads((BASE / "section_data.json").read_text("utf-8"))
+    cards = data["cur_cards"]
+    url = (BASE / f'梯队看板_{data["cur_date"]}.html').as_uri()
     cdp_dir = BASE / ".chrome-cdp"
     if cdp_dir.exists():
         shutil.rmtree(cdp_dir, ignore_errors=True)
-    cmd = [CHROME, "--headless=new", "--disable-gpu",
-           f"--remote-debugging-port={PORT}", "--remote-allow-origins=*",
-           "--user-data-dir=" + str(cdp_dir), "--no-first-run", "about:blank"]
+    cmd = [CHROME, "--headless=new", "--disable-gpu", f"--remote-debugging-port={PORT}",
+           "--remote-allow-origins=*", "--user-data-dir=" + str(cdp_dir), "--no-first-run", "about:blank"]
     if os.environ.get("CHROME_NO_SANDBOX") == "1":
         cmd.insert(1, "--no-sandbox")
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -64,8 +58,8 @@ def main():
         target = None
         for _ in range(40):
             try:
-                req = urllib.request.Request(f"http://127.0.0.1:{PORT}/json/new?{url}", method="PUT")
-                target = json.loads(urllib.request.urlopen(req, timeout=2).read())
+                request = urllib.request.Request(f"http://127.0.0.1:{PORT}/json/new?{url}", method="PUT")
+                target = json.loads(urllib.request.urlopen(request, timeout=2).read())
                 break
             except Exception:
                 time.sleep(0.5)
@@ -73,176 +67,121 @@ def main():
             raise RuntimeError("CDP 连接失败")
         ws = websocket.create_connection(target["webSocketDebuggerUrl"], timeout=20)
         time.sleep(2)
-
-        n_cards = len(d["cur_cards"]) + len(d["his_cards"])
-        n_boards = len({c["lb"] for c in d["cur_cards"] + d["his_cards"]})
-        for w in (1440, 390):
-            set_width(ws, w)
-            time.sleep(0.7)
-            sw = ev(ws, "document.body.scrollWidth")
-            iw = ev(ws, "window.innerWidth")
-            assert sw <= iw, f"{w}px 横向溢出: scrollWidth={sw} > innerWidth={iw}"
-            nc = ev(ws, "document.querySelectorAll('.c-card').length")
-            assert nc == n_cards, f"{w}px 卡片数 {nc} != {n_cards}"
-            ncm = ev(ws, "document.querySelectorAll('.c-card.common').length")
-            assert ncm == d["n_common"] * 2, f"{w}px 共同卡 {ncm} != {d['n_common']*2}"
-            nr = ev(ws, "document.querySelectorAll('.c-card .region.tag-region').length")
-            nr_exp = sum(bool(c.get("region")) for c in d["cur_cards"] + d["his_cards"])
-            assert nr == nr_exp, f"{w}px 地域数 {nr} != {nr_exp}"
-            ni = ev(ws, "document.querySelectorAll('.c-card .tag-industry,.c-card .card-industry').length")
-            assert ni == 0, f"{w}px 卡片仍有 {ni} 个所属行业元素"
-            bad_head = ev(ws, """[...document.querySelectorAll('.c-card')].filter(e=>{
-                const h=e.querySelector('.card-head'),n=e.querySelector('.stock-name');
-                return !h||h.children.length!==1||!h.querySelector('.stock-name')||h.querySelector('.tag')
-                    ||!n||n.scrollWidth>n.clientWidth||getComputedStyle(n).whiteSpace==='nowrap'
-                    ||e.querySelector('.card-industry,.tag-industry')}).length""")
-            assert bad_head == 0, f"{w}px 有 {bad_head} 张卡片股名行异常或仍显示行业"
-            nt = ev(ws, "document.querySelectorAll('.c-card .tag-concept').length")
-            nt_exp = sum(len(c["tags"][:2]) for c in d["cur_cards"] + d["his_cards"])
-            assert nt == nt_exp, f"{w}px 概念 tag 数 {nt} != {nt_exp}"
-            ns = ev(ws, "document.querySelectorAll('.c-card .seal').length")
-            assert ns == n_cards, f"{w}px 封单区块 {ns} != {n_cards}"
-            nsl = ev(ws, "document.querySelectorAll('.c-card .seal .seal-line').length")
-            assert nsl == n_cards * 3, f"{w}px 封单/成交/占比行 {nsl} != {n_cards * 3}"
+        n_cards = len(cards)
+        n_old = sum(bool(c.get("old_dragon_cycles")) for c in cards)
+        n_guide = sum(bool(c.get("guide_leaders")) for c in cards)
+        n_second = sum(bool(c.get("dragon_second")) for c in cards)
+        n_region = sum(bool(c.get("region")) for c in cards)
+        n_concepts = sum(len(c["tags"][:2]) for c in cards)
+        n_boards = len({c["lb"] for c in cards})
+        for width in (1440, 390):
+            set_width(ws, width)
+            time.sleep(0.6)
+            assert ev(ws, "document.body.scrollWidth") <= ev(ws, "window.innerWidth"), f"{width}px 横向溢出"
+            assert ev(ws, "document.querySelectorAll('.c-card').length") == n_cards
+            assert ev(ws, "document.querySelectorAll('.c-card.old-dragon').length") == n_old
+            assert ev(ws, "document.querySelectorAll('.c-card.guide').length") == n_guide
+            assert ev(ws, "document.querySelectorAll('.tag-old-dragon').length") == n_old
+            assert ev(ws, "document.querySelectorAll('.tag-guide').length") == n_guide
+            assert ev(ws, "document.querySelectorAll('.c-card.dragon-second').length") == n_second
+            assert ev(ws, "document.querySelectorAll('.tag-dragon-second').length") == n_second
+            assert ev(ws, "document.querySelectorAll('.c-card .tag-region').length") == n_region
+            assert ev(ws, "document.querySelectorAll('.c-card .tag-concept').length") == n_concepts
+            assert ev(ws, "document.querySelectorAll('.ladder-row').length") == n_boards
+            assert ev(ws, "document.querySelectorAll('.c-card .seal').length") == n_cards
+            assert ev(ws, "document.querySelectorAll('.c-card .seal-line').length") == n_cards * 3
+            assert ev(ws, "document.querySelectorAll('.stat').length") == 5
+            assert ev(ws, "document.querySelectorAll('.c-card .leader-tags').length") == n_cards, "标签空行被删除"
+            bad_leader_row = ev(ws, """[...document.querySelectorAll('.c-card .leader-tags')].filter(e=>{
+                const s=getComputedStyle(e);return s.height!=='18px'||s.flexWrap!=='nowrap'||e.children.length>3}).length""")
+            assert bad_leader_row == 0, f"{width}px 老龙/指引未保持同一行"
+            sizes = ev(ws, """(()=>{const a=[...document.querySelectorAll('.c-card')];return {
+                heights:new Set(a.map(e=>e.offsetHeight)).size,widths:new Set(a.map(e=>e.offsetWidth)).size,
+                overflow:a.filter(e=>e.scrollHeight>e.clientHeight||e.scrollWidth>e.clientWidth).length}})()""")
+            assert sizes["heights"] == 1 and sizes["widths"] == 1, f"{width}px 卡片尺寸不一致 {sizes}"
+            assert sizes["overflow"] == 0, f"{width}px 固定卡片高度导致内容被裁切"
+            assert ev(ws, "document.querySelectorAll('#view-compare,.c-cell.his,#cCollapseBtn').length") == 0
             bad_pct = ev(ws, r"""[...document.querySelectorAll('.c-card .seal')].filter(e=>{
-                const lines=e.querySelectorAll('.seal-line');
-                return lines.length!==3||!/^封单\/成交 (?:\d+\.\d{2}%|—)$/.test(lines[2].textContent)}).length""")
-            assert bad_pct == 0, f"{w}px 有 {bad_pct} 张卡片封成比不是两位小数或不在末行"
-            bad_row_gap = ev(ws, "[...document.querySelectorAll('.c-row')].filter(e=>getComputedStyle(e).marginBottom!=='28px').length")
-            assert bad_row_gap == 0, f"{w}px 有 {bad_row_gap} 个板数行间距不是 28px"
-            nrail = ev(ws, "document.querySelectorAll('.c-rail').length")
-            assert nrail == n_boards, f"{w}px 板数轴 {nrail} != {n_boards}"
-            nchip = ev(ws, "document.querySelectorAll('.c-chip').length")
-            assert nchip == max(d["n_common"], 1), f"{w}px 共同涨停胶囊 {nchip} != {max(d['n_common'], 1)}"
-            assert ev(ws, "getComputedStyle(document.querySelector('.c-mhead')).position") == "sticky", "双栏头不是吸顶"
-            assert ev(ws, "document.querySelectorAll('.stat').length") == 5, "hero 统计卡不是 5 张"
-            assert ev(ws, "document.querySelectorAll('.c-stat').length") == 7, "对照区统计格不是 7 格"
-
-            colors = ev(ws, """['region','industry','concept'].map(k=>{
-                const e=document.querySelector('.tag-'+k);if(!e)return null;
-                const s=getComputedStyle(e);return [s.backgroundColor,s.color]})""")
-            expected_colors = [
-                ["rgb(232, 241, 251)", "rgb(53, 107, 154)"] if nr_exp else None,
-                None,
-                ["rgb(255, 237, 213)", "rgb(194, 65, 12)"] if nt_exp else None,
+                const x=e.querySelectorAll('.seal-line');return x.length!==3||!/^封单\/成交 (?:\d+\.\d{2}%|—)$/.test(x[2].textContent)}).length""")
+            assert bad_pct == 0
+            bad_region = ev(ws, """[...document.querySelectorAll('.c-card')].filter(e=>{
+                const h=e.querySelector('.card-head'),n=e.querySelector('.stock-name'),c=e.querySelector('.card-region');
+                if(!h||!n||e.querySelector('.c-rg-row'))return true;
+                if(!c)return h.children.length!==1;
+                const hr=h.getBoundingClientRect(),nr=n.getBoundingClientRect(),cr=c.getBoundingClientRect();
+                return h.children.length!==2||h.lastElementChild!==c||!c.querySelector('.tag-region')
+                    ||getComputedStyle(h).display!=='flex'||Math.abs(cr.right-hr.right)>1
+                    ||Math.abs(cr.top-nr.top)>2||nr.right>cr.left+1}).length""")
+            assert bad_region == 0, f"{width}px 有 {bad_region} 张卡片地域未在名称行右对齐"
+            bad_overflow = ev(ws, "[...document.querySelectorAll('.card-head,.card-region,.tags,.leader-tags,.seal,.seal-line')].filter(e=>e.scrollWidth>e.clientWidth).length")
+            assert bad_overflow == 0, f"{width}px 有 {bad_overflow} 个名称/tag/封单区域溢出"
+            non_white = ev(ws, "[...document.querySelectorAll('.c-card')].filter(e=>getComputedStyle(e).backgroundColor!=='rgb(255, 255, 255)').length")
+            assert non_white == 0
+            expected_columns = 6 if width == 1440 else 1
+            columns = ev(ws, "getComputedStyle(document.querySelector('.c-cards')).gridTemplateColumns.split(' ').length")
+            assert columns == expected_columns, f"{width}px 卡片列数 {columns} != {expected_columns}"
+            colors = ev(ws, """['region','concept','old-dragon','guide','dragon-second'].map(k=>{const e=document.querySelector('.tag-'+k);if(!e)return null;const s=getComputedStyle(e);return [s.backgroundColor,s.color]})""")
+            expected = [
+                ["rgb(232, 241, 251)", "rgb(53, 107, 154)"] if n_region else None,
+                ["rgb(255, 237, 213)", "rgb(194, 65, 12)"] if n_concepts else None,
+                ["rgb(255, 241, 242)", "rgb(190, 18, 60)"] if n_old else None,
+                ["rgb(245, 243, 255)", "rgb(109, 40, 217)"] if n_guide else None,
+                ["rgb(239, 246, 255)", "rgb(29, 78, 216)"] if n_second else None,
             ]
-            assert colors == expected_colors, f"{w}px tag 配色异常: {colors}"
-            non_white = ev(ws, """[...document.querySelectorAll('.c-card')]
-                .filter(e=>getComputedStyle(e).backgroundColor!=='rgb(255, 255, 255)').length""")
-            assert non_white == 0, f"{w}px 有 {non_white} 张卡片不是白色背景"
-            bad_common_border = ev(ws, """[...document.querySelectorAll('.c-card.common')].filter(e=>{
-                const s=getComputedStyle(e);
-                return s.borderTopColor!=='rgb(53, 107, 154)'||s.borderTopWidth!=='2px'}).length""")
-            assert bad_common_border == 0, f"{w}px 有 {bad_common_border} 张共同卡未使用 2px 蓝框"
-            bad_order = ev(ws, """[...document.querySelectorAll('.c-card')].filter(e=>{
-                const r=e.querySelector('.region'),s=e.querySelector('.wl');
-                return r&&s&&!(r.compareDocumentPosition(s)&Node.DOCUMENT_POSITION_FOLLOWING)}).length""")
-            assert bad_order == 0, f"{w}px 有 {bad_order} 张卡片地域未放在输赢前"
-            bad = ev(ws, "[...document.querySelectorAll('.tags')].filter(t=>t.scrollWidth>t.clientWidth).length")
-            assert bad == 0, f"{w}px 有 {bad} 个 .tags 溢出"
-            bad_chip = ev(ws, "[...document.querySelectorAll('.c-chip')].filter(t=>t.scrollWidth>t.clientWidth).length")
-            assert bad_chip == 0, f"{w}px 有 {bad_chip} 个共同胶囊溢出"
-            bad_seal = ev(ws, "[...document.querySelectorAll('.seal,.seal-line')].filter(t=>t.scrollWidth>t.clientWidth).length")
-            assert bad_seal == 0, f"{w}px 有 {bad_seal} 个封单/成交/占比行溢出"
-            bad_seal_order = ev(ws, """[...document.querySelectorAll('.c-card')].filter(e=>{
-                const wl=e.querySelector('.c-rg-row'),seal=e.querySelector('.seal'),tags=e.querySelector('.tags');
-                return !wl||!seal||!tags||!(wl.compareDocumentPosition(seal)&Node.DOCUMENT_POSITION_FOLLOWING)
-                    ||!(seal.compareDocumentPosition(tags)&Node.DOCUMENT_POSITION_FOLLOWING)}).length""")
-            assert bad_seal_order == 0, f"{w}px 有 {bad_seal_order} 张卡片封单行不在地域行和概念行之间"
-            fin_n = ev(ws, "document.querySelectorAll('.c-card .fin').length")
-            assert fin_n == d["n_common"], f"{w}px 终N板徽标 {fin_n} != {d['n_common']}"
-            print(f"{w}px:无横向溢出,卡片 {nc},共同卡 {ncm},地域 {nr},行业 {ni},概念 {nt},"
-                  f"封单行 {ns},板数轴 {nrail},共同胶囊 {nchip} ✓")
-
-            # 收起历史日：只展示当日卡，当日区域扩展，历史独有板数行一并隐藏
-            # 注意：历史最高板可能高于当前最高板，12~6 板等纯历史行收起后整行隐藏，
-            # 必须量「有当日卡的可见行」，不能取 DOM 里第一个 .c-cell.cur。
-            cur_cell_sel = ("document.querySelector('.c-row[data-current-count]:not([data-current-count=\"0\"]) "
-                            ".c-cell.cur')")
-            cur_width_before = ev(ws, f"{cur_cell_sel}.getBoundingClientRect().width")
-            ev(ws, "document.getElementById('cCollapseBtn').click()")
-            time.sleep(0.2)
-            assert ev(ws, "document.getElementById('view-compare').classList.contains('history-collapsed')"), \
-                f"{w}px 历史日收起 class 未生效"
-            assert ev(ws, "document.getElementById('cCollapseBtn').getAttribute('aria-expanded')") == "false"
-            assert ev(ws, "document.getElementById('cCollapseBtn').textContent") == "展开历史日"
-            visible_cur = ev(ws, """[...document.querySelectorAll('.c-cell.cur .c-card')]
-                .filter(e=>e.getClientRects().length>0).length""")
-            visible_his = ev(ws, """[...document.querySelectorAll('.c-cell.his .c-card,.c-side.his,.c-vs')]
-                .filter(e=>e.getClientRects().length>0).length""")
-            assert visible_cur == len(d["cur_cards"]), f"{w}px 收起后当日卡 {visible_cur} 不完整"
-            assert visible_his == 0, f"{w}px 收起后仍有 {visible_his} 个历史区域可见"
-            visible_rows = ev(ws, "[...document.querySelectorAll('.c-row')].filter(e=>e.getClientRects().length>0).length")
-            current_boards = len({c["lb"] for c in d["cur_cards"]})
-            assert visible_rows == current_boards, f"{w}px 收起后板数行 {visible_rows} != 当日板数行 {current_boards}"
-            bad_collapsed_rows = ev(ws, """[...document.querySelectorAll('.c-row')].filter(e=>
-                e.getClientRects().length>0&&(e.dataset.currentCount==='0'||
-                ![...e.querySelectorAll('.c-cell.cur .c-card')].some(c=>c.getClientRects().length>0))).length""")
-            assert bad_collapsed_rows == 0, f"{w}px 收起后仍有空当日行"
-            visible_rails = ev(ws, "[...document.querySelectorAll('.c-rail')].filter(e=>e.getClientRects().length>0).length")
-            assert visible_rails == current_boards, f"{w}px 收起后当日板数标识不完整"
-            cur_width_after = ev(ws, f"{cur_cell_sel}.getBoundingClientRect().width")
-            assert cur_width_after > cur_width_before, f"{w}px 收起后当日区域未扩展"
-            assert ev(ws, "document.body.scrollWidth") <= ev(ws, "window.innerWidth"), f"{w}px 收起后横向溢出"
-            ev(ws, "document.getElementById('cCollapseBtn').click()")
-            time.sleep(0.2)
-            assert not ev(ws, "document.getElementById('view-compare').classList.contains('history-collapsed')"), \
-                f"{w}px 历史日展开失败"
-            assert ev(ws, "document.getElementById('cCollapseBtn').getAttribute('aria-expanded')") == "true"
-            visible_all = ev(ws, "[...document.querySelectorAll('.c-card')].filter(e=>e.getClientRects().length>0).length")
-            assert visible_all == n_cards, f"{w}px 展开后卡片 {visible_all} != {n_cards}"
-            print(f"{w}px:历史日收起/展开通过,收起后仅当日 {visible_cur} 卡 ✓")
+            assert colors == expected, f"{width}px tag 配色异常 {colors}"
+            print(f"{width}px:卡片 {n_cards} / 老龙 {n_old} / 指引 {n_guide} / 龙二 {n_second} / 地域 {n_region} / 概念 {n_concepts}，无溢出 ✓")
 
         set_width(ws, 1440)
-        time.sleep(0.5)
-        # 聚焦共同票
-        ev(ws, "document.getElementById('cFocusBtn').click()")
+        max_lb = max(c["lb"] for c in cards)
+        ev(ws, f"""(()=>{{const e=[...document.querySelectorAll('.c-card')].find(x=>Number(x.dataset.lb)==={max_lb});e.click();return true}})()""")
         time.sleep(0.2)
-        assert ev(ws, "document.getElementById('view-compare').classList.contains('focus')"), "聚焦共同票未生效"
-        op = ev(ws, "getComputedStyle(document.querySelector('.c-card:not(.common)')).opacity")
-        assert float(op) < 0.5, f"聚焦后非共同卡未变淡: opacity={op}"
-        ev(ws, "document.getElementById('cFocusBtn').click()")
-        time.sleep(0.2)
-
-        # 历史最高板卡
-        his_max = max(c["lb"] for c in d["his_cards"])
-        ev(ws, f"""(()=>{{const el=[...document.querySelectorAll('.c-card')]
-            .find(e=>{{const k=DETAIL[e.dataset.key];return k.side==='his'&&k.lb==={his_max}}});
-            el.click();return true}})()""")
-        time.sleep(0.3)
-        zbc = ev(ws, "document.getElementById('m-zbc').textContent")
-        days = ev(ws, "document.getElementById('m-days').textContent")
-        sub = ev(ws, "document.getElementById('m-sub').textContent")
-        assert zbc == "—", f"历史卡炸板应为 —,实为 {zbc}"
-        assert days and days != "—", "历史卡几天几板为空"
-        assert ev(ws, "document.getElementById('m-kicker').textContent").startswith("历史"), "历史卡弹窗侧别错误"
-        print(f"历史 {his_max} 板卡弹窗:炸板=—,几天几板={days},{sub} ✓")
+        assert ev(ws, "document.getElementById('m-zbc').textContent").endswith(" 次")
         ev(ws, "document.getElementById('stockModalClose').click()")
 
-        # 当前最高板卡
-        cur_max = max(c["lb"] for c in d["cur_cards"])
-        ev(ws, f"""(()=>{{const el=[...document.querySelectorAll('.c-card')]
-            .find(e=>{{const k=DETAIL[e.dataset.key];return k.side==='cur'&&k.lb==={cur_max}}});
-            el.click();return true}})()""")
-        time.sleep(0.3)
-        zbc = ev(ws, "document.getElementById('m-zbc').textContent")
-        assert zbc.endswith(" 次"), f"当前卡炸板应为 N 次,实为 {zbc}"
-        print(f"当前 {cur_max} 板卡弹窗:炸板={zbc} ✓")
-        ev(ws, "document.getElementById('stockModalClose').click()")
+        if n_old:
+            ev(ws, "document.querySelector('.c-card.old-dragon').click()")
+            time.sleep(0.2)
+            assert not ev(ws, "document.getElementById('m-old-block').hidden"), "老龙弹窗周期区未显示"
+            expected = ev(ws, "DETAIL[document.querySelector('.c-card.old-dragon').dataset.key].old_dragon_cycles.length")
+            assert ev(ws, "document.querySelectorAll('#m-old-cycles li').length") == expected
+            text = ev(ws, "document.getElementById('m-old-cycles').textContent")
+            assert "首板 " in text and "→ 断板 " in text and "领跑 " in text
+            print(f"老龙弹窗周期清单通过（{expected} 段）✓")
+            ev(ws, "document.getElementById('stockModalClose').click()")
+        if n_guide:
+            ev(ws, "document.querySelector('.c-card.guide').click()")
+            time.sleep(0.2)
+            assert not ev(ws, "document.getElementById('m-guide-block').hidden"), "指引弹窗周期区未显示"
+            expected = ev(ws, "DETAIL[document.querySelector('.c-card.guide').dataset.key].guide_leaders.length")
+            assert ev(ws, "document.querySelectorAll('#m-guide-cycles li').length") == expected
+            expected_name = ev(ws, "DETAIL[document.querySelector('.c-card.guide').dataset.key].guide_leaders[0].name")
+            expected_relation = ev(ws, "DETAIL[document.querySelector('.c-card.guide').dataset.key].guide_leaders[0].relation_text")
+            text = ev(ws, "document.getElementById('m-guide-cycles').textContent")
+            assert expected_name in text and expected_relation in text and "关系日 " in text
+            assert "首板 " in text and "→ 断板 " in text
+            print(f"指引弹窗龙头与周期清单通过（{expected} 条，含 {expected_name}）✓")
+            ev(ws, "document.getElementById('stockModalClose').click()")
+        if n_second:
+            ev(ws, "document.querySelector('.c-card.dragon-second').click()")
+            time.sleep(0.2)
+            assert not ev(ws, "document.getElementById('m-second-block').hidden"), "龙二弹窗未显示"
+            expected = ev(ws, "DETAIL[document.querySelector('.c-card.dragon-second').dataset.key].dragon_second.length")
+            assert ev(ws, "document.querySelectorAll('#m-second-cycles li').length") == expected
+            expected_name = ev(ws, "DETAIL[document.querySelector('.c-card.dragon-second').dataset.key].dragon_second[0].leader.name")
+            expected_match = ev(ws, "DETAIL[document.querySelector('.c-card.dragon-second').dataset.key].dragon_second[0].match_text")
+            text = ev(ws, "document.getElementById('m-second-cycles').textContent")
+            assert expected_name in text and expected_match in text
+            assert "龙头：首板 " in text and "本股：首板 " in text and "断板 " in text
+            print(f"龙二弹窗通过（{expected} 段，龙头 {expected_name}，{expected_match}）✓")
+            ev(ws, "document.getElementById('stockModalClose').click()")
 
-        # 手机端弹窗不溢出
         set_width(ws, 390)
-        time.sleep(0.5)
-        ev(ws, """(()=>{const el=document.querySelector('.c-card');
-            el.click();return true})()""")
-        time.sleep(0.3)
-        mw = ev(ws, "document.querySelector('.modal-panel').getBoundingClientRect().width")
-        assert mw <= 390, f"390px 弹窗宽度 {mw} 溢出"
-        print(f"390px 弹窗宽度 {mw:.0f} ✓")
-        ev(ws, "document.getElementById('stockModalClose').click()")
-
-        errs = ev(ws, "window.__errs||0")
-        assert not errs, "页面有 JS 报错"
+        ev(ws, "document.querySelector('.c-card').click()")
+        time.sleep(0.2)
+        modal_width = ev(ws, "document.querySelector('.modal-panel').getBoundingClientRect().width")
+        assert modal_width <= 390
+        assert not ev(ws, "window.__errs||0"), "页面有 JS 报错"
+        print(f"390px 弹窗宽度 {modal_width:.0f}，JS 无报错 ✓")
         print("浏览器层自检全部通过 ✓")
         ws.close()
     finally:

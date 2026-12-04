@@ -16,6 +16,7 @@ EXPECTED = {
     "history-combo-derive",
     "lianban-duizhao",
     "letter-hint",
+    "fupan-a-share",
 }
 REQUIRED = {
     "dsh-tui-guide": ["configuration.md", "user-guide.md"],
@@ -31,12 +32,13 @@ REQUIRED = {
         "使用说明.md", "pipeline/fetch_kaipan.py", "pipeline/fetch_current.py",
         "pipeline/fetch_kaipan_detail.py", "pipeline/fetch_concepts.py",
         "pipeline/fill_profile_dc.py",
-        "pipeline/compare_section.py", "pipeline/build.py", "pipeline/check.py",
-        "pipeline/browser_check.py", "pipeline/template.html", "pipeline/README.md",
-        "pipeline/requirements.txt", "pipeline/kaipan_history.json",
+        "pipeline/compare_section.py", "pipeline/leader_cycles.py", "pipeline/test_leader_cycles.py",
+        "pipeline/build.py", "pipeline/check.py", "pipeline/browser_check.py", "pipeline/template.html",
+        "pipeline/README.md", "pipeline/requirements.txt", "pipeline/kaipan_history.json",
         "pipeline/current_pool.json", "pipeline/section_data.json",
-        "examples/对比看板_2026-12-01.html",
+        "examples/梯队看板_2026-12-04.html",
     ],
+    "fupan-a-share": ["使用说明.md"],
     "letter-hint": [
         "使用说明.md", "pipeline/letter_hint.py", "pipeline/check_letter_browser.py",
         "pipeline/requirements.txt", "examples/字母暗示_2026-12-02.html",
@@ -91,7 +93,7 @@ def main():
             errors.append("包含缓存或浏览器配置：" + rel.as_posix())
         if path.name.lower() in {"login data", "cookies", "history"}:
             errors.append("包含疑似浏览器个人数据：" + rel.as_posix())
-        if path.parent.name == "pipeline" and path.suffix == ".html" and path.name.startswith(("对比看板_", "历史组合_")):
+        if path.parent.name == "pipeline" and path.suffix == ".html" and path.name.startswith(("对比看板_", "梯队看板_", "历史组合_")):
             errors.append("包含生成的旧报告：" + rel.as_posix())
         if path.suffix == ".py":
             python_count += 1
