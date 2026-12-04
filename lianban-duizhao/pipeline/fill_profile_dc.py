@@ -50,10 +50,11 @@ def main():
     targets = raw.get("targets", raw)
     date = d["cur_date"]
     codes = [c["code"] for c in d["cur_cards"] + d["his_cards"]]
+    codes.extend(d.get("rival_profile_codes", []))
     codes = list(dict.fromkeys(codes))
     need = [c for c in codes if not (targets.get(c) or {}).get("region")
             or not (targets.get(c) or {}).get("industry")]
-    print(f"卡片 {len(codes)} 只,待补 {len(need)} 只")
+    print(f"今日卡及输赢对手 {len(codes)} 只,待补 {len(need)} 只")
     rows = fetch_rows(need)
 
     n_region = n_ind = 0

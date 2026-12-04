@@ -73,6 +73,8 @@ def main():
         n_second = sum(bool(c.get("dragon_second")) for c in cards)
         n_region = sum(bool(c.get("region")) for c in cards)
         n_concepts = sum(len(c["tags"][:2]) for c in cards)
+        n_wins = sum(len(c.get("wins") or []) for c in cards)
+        n_losses = sum(len(c.get("losses") or []) for c in cards)
         n_boards = len({c["lb"] for c in cards})
         for width in (1440, 390):
             set_width(ws, width)
@@ -92,6 +94,9 @@ def main():
             assert ev(ws, "document.querySelectorAll('.c-card .seal-line').length") == n_cards * 3
             assert ev(ws, "document.querySelectorAll('.stat').length") == 5
             assert ev(ws, "document.querySelectorAll('.c-card .leader-tags').length") == n_cards, "标签空行被删除"
+            assert ev(ws, "document.querySelectorAll('.c-card .rival-summary').length") == n_cards, "输赢次数行被删除"
+            assert ev(ws, "document.querySelectorAll('.c-card .wl-win').length") == n_cards
+            assert ev(ws, "document.querySelectorAll('.c-card .wl-loss').length") == n_cards
             bad_leader_row = ev(ws, """[...document.querySelectorAll('.c-card .leader-tags')].filter(e=>{
                 const s=getComputedStyle(e);return s.height!=='18px'||s.flexWrap!=='nowrap'||e.children.length>3}).length""")
             assert bad_leader_row == 0, f"{width}px 老龙/指引未保持同一行"
@@ -113,7 +118,7 @@ def main():
                     ||getComputedStyle(h).display!=='flex'||Math.abs(cr.right-hr.right)>1
                     ||Math.abs(cr.top-nr.top)>2||nr.right>cr.left+1}).length""")
             assert bad_region == 0, f"{width}px 有 {bad_region} 张卡片地域未在名称行右对齐"
-            bad_overflow = ev(ws, "[...document.querySelectorAll('.card-head,.card-region,.tags,.leader-tags,.seal,.seal-line')].filter(e=>e.scrollWidth>e.clientWidth).length")
+            bad_overflow = ev(ws, "[...document.querySelectorAll('.card-head,.card-region,.tags,.leader-tags,.rival-summary,.seal,.seal-line')].filter(e=>e.scrollWidth>e.clientWidth).length")
             assert bad_overflow == 0, f"{width}px 有 {bad_overflow} 个名称/tag/封单区域溢出"
             non_white = ev(ws, "[...document.querySelectorAll('.c-card')].filter(e=>getComputedStyle(e).backgroundColor!=='rgb(255, 255, 255)').length")
             assert non_white == 0
@@ -129,7 +134,7 @@ def main():
                 ["rgb(239, 246, 255)", "rgb(29, 78, 216)"] if n_second else None,
             ]
             assert colors == expected, f"{width}px tag 配色异常 {colors}"
-            print(f"{width}px:卡片 {n_cards} / 老龙 {n_old} / 指引 {n_guide} / 龙二 {n_second} / 地域 {n_region} / 概念 {n_concepts}，无溢出 ✓")
+            print(f"{width}px:卡片 {n_cards} / 老龙 {n_old} / 指引 {n_guide} / 龙二 {n_second} / 地域 {n_region} / 概念 {n_concepts} / 赢 {n_wins} 输 {n_losses}，无溢出 ✓")
 
         set_width(ws, 1440)
         max_lb = max(c["lb"] for c in cards)
@@ -175,11 +180,48 @@ def main():
             print(f"龙二弹窗通过（{expected} 段，龙头 {expected_name}，{expected_match}）✓")
             ev(ws, "document.getElementById('stockModalClose').click()")
 
+        rival_card = next((c for c in cards if any(
+            r.get("current_lb") is not None for kind in ("wins", "losses") for r in c.get(kind) or []
+        )), next((c for c in cards if c.get("wins") or c.get("losses")), None))
+        if rival_card:
+            key = f'cur_{rival_card["code"]}'
+            ev(ws, f"document.querySelector('[data-key=\"{key}\"]').click()")
+            time.sleep(0.2)
+            assert ev(ws, "document.querySelector('.modal-panel').lastElementChild.id") == "m-rivals-block", "输赢对手必须位于弹窗最下方"
+            for kind in ("wins", "losses"):
+                rows = rival_card.get(kind) or []
+                list_id = "m-wins" if kind == "wins" else "m-losses"
+                count_id = list_id + "-n"
+                assert ev(ws, f"document.getElementById('{count_id}').textContent").startswith(f'{len(rows)} 次')
+                if not rows:
+                    assert ev(ws, f"document.querySelectorAll('#{list_id} .rival-empty').length") == 1
+                    continue
+                unique = {r["code"] for r in rows}
+                assert ev(ws, f"document.querySelectorAll('#{list_id} .rival-item').length") == len(unique)
+                text = ev(ws, f"document.getElementById('{list_id}').textContent")
+                first = rows[0]
+                assert first["name"] in text and "共同首板 " in text
+                assert f'地域 {first.get("region") or "—"}' in text
+                assert f'行业 {first.get("industry") or "—"}' in text
+                current_groups = {r["code"] for r in rows if r.get("current_lb") is not None}
+                assert ev(ws, f"document.querySelectorAll('#{list_id} .rival-current').length") == len(current_groups)
+                for row in rows:
+                    if row.get("current_lb") is not None:
+                        board = "首板" if row["current_lb"] <= 1 else f'{row["current_lb"]}板'
+                        assert f'今日{board}' in text, "今日天梯对手未标当前板位"
+            print(f'输赢弹窗通过（{rival_card["name"]}：赢 {len(rival_card.get("wins") or [])} 次 / 输 {len(rival_card.get("losses") or [])} 次，含地域、行业、今日板位）✓')
+            ev(ws, "document.getElementById('stockModalClose').click()")
+
         set_width(ws, 390)
-        ev(ws, "document.querySelector('.c-card').click()")
+        if rival_card:
+            ev(ws, f"document.querySelector('[data-key=\"{key}\"]').click()")
+        else:
+            ev(ws, "document.querySelector('.c-card').click()")
         time.sleep(0.2)
         modal_width = ev(ws, "document.querySelector('.modal-panel').getBoundingClientRect().width")
         assert modal_width <= 390
+        assert ev(ws, "document.body.scrollWidth") <= ev(ws, "window.innerWidth")
+        assert ev(ws, "document.getElementById('m-rivals-block').scrollWidth") <= ev(ws, "document.getElementById('m-rivals-block').clientWidth")
         assert not ev(ws, "window.__errs||0"), "页面有 JS 报错"
         print(f"390px 弹窗宽度 {modal_width:.0f}，JS 无报错 ✓")
         print("浏览器层自检全部通过 ✓")

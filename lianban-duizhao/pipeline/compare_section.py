@@ -38,6 +38,19 @@ def load():
     return hist, cur
 
 
+def enrich_rival_rows(rows, extra, current_lb):
+    """给对手补当前地域、行业；若对手也在今日天梯，附今日实际板位。"""
+    enriched = []
+    for row in rows:
+        item = dict(row)
+        profile = extra.get(row["code"]) or {}
+        item["industry"] = profile.get("industry", "")
+        item["region"] = profile.get("region", "")
+        item["current_lb"] = current_lb.get(row["code"])
+        enriched.append(item)
+    return enriched
+
+
 def main():
     hist, cur = load()
     current_codes = {s["code"] for s in cur["stocks"]}
@@ -62,6 +75,7 @@ def main():
     if turnover_f.exists():
         turnover = json.loads(turnover_f.read_text("utf-8")).get("dates", {})
 
+    current_lb = {s["code"]: s["lb"] for s in cur["stocks"]}
     cur_cards = []
     for stock in sorted(cur["stocks"], key=lambda x: (-x["lb"], x["code"])):
         code = stock["code"]
@@ -70,6 +84,9 @@ def main():
         old_cycles = leader["old_dragons"].get(code, [])
         guide_leaders = leader["guides"].get(code, [])
         dragon_seconds = leader["dragon_seconds"].get(code, [])
+        rivals = leader["rivals"].get(code, {"wins": [], "losses": []})
+        wins = enrich_rival_rows(rivals["wins"], extra, current_lb)
+        losses = enrich_rival_rows(rivals["losses"], extra, current_lb)
         cur_cards.append({
             "code": code,
             "name": stock["name"],
@@ -88,9 +105,15 @@ def main():
             "old_dragon_cycles": old_cycles,
             "guide_leaders": guide_leaders,
             "dragon_second": dragon_seconds,
+            "wins": wins, "losses": losses,
+            "wins_n": len(wins), "losses_n": len(losses),
         })
 
     dates = sorted(daily)
+    rival_profile_codes = sorted({
+        row["code"] for card in cur_cards for kind in ("wins", "losses")
+        for row in card[kind]
+    })
     out = {
         "cur_date": CUR_DATE,
         "cur_total": cur["total"],
@@ -115,10 +138,14 @@ def main():
         "history_start": HISTORY_START,
         "min_leader_board": leader["min_leader_board"],
         "guide_rule": "first-first same-day>=2 OR cross-board distinct-leaders>=2",
+        "rival_rule": "same first-board date; both max_lb>=2; earlier break loses; same-day break draws",
+        "rival_profile_codes": rival_profile_codes,
+        "n_rival_stock": sum(bool(c["wins"] or c["losses"]) for c in cur_cards),
     }
     (BASE / "section_data.json").write_text(json.dumps(out, ensure_ascii=False), "utf-8")
     print(f'今日 {len(cur_cards)} 只 / 最高 {out["max_lb"]} 板 / 老龙 {out["n_old_dragon"]} / 指引 {out["n_guide"]} / 龙二 {out["n_dragon_second"]}')
     print(f'2024 年以来完整老龙周期 {out["leader_cycle_count"]} 个；历史对照组已移除')
+    print(f'同首板输赢：{out["n_rival_stock"]} 只今日股有战绩，涉及 {len(rival_profile_codes)} 个对手')
     for card in cur_cards:
         if card["old_dragon_cycles"] or card["guide_leaders"] or card["dragon_second"]:
             print(card["name"],

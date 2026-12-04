@@ -167,6 +167,53 @@ def derive_dragon_seconds(cycles, leader_cycles, current_codes=None):
     return dict(rows_by_code)
 
 
+def derive_rivals(cycles, current_codes=None):
+    """按共同首板周期计算已分胜负的对手。
+
+    双方必须从同一个首板日开始，且各自周期最高都至少达到 2 板。
+    先断板的一方判负；同日断板（含双方仍未断板）为平局，不计输赢。
+    一方仍延续、另一方已经断板时，仍延续的一方判胜。每个共同首板
+    周期计一次，因此同一个对手在不同周期重复交手会累计多次。
+    """
+    target_codes = set(current_codes) if current_codes is not None else None
+    by_start = defaultdict(list)
+    for cycle in cycles:
+        if cycle["start_date"] and cycle["max_lb"] >= 2:
+            by_start[cycle["start_date"]].append(cycle)
+
+    rows_by_code = defaultdict(lambda: {"wins": [], "losses": []})
+    for start_date, group in by_start.items():
+        targets = [c for c in group if target_codes is None or c["code"] in target_codes]
+        for own in targets:
+            for opponent in group:
+                if opponent["code"] == own["code"]:
+                    continue
+                own_break = own["break_date"]
+                opponent_break = opponent["break_date"]
+                if own_break == opponent_break:
+                    continue
+                if own_break is None:
+                    result = "wins"
+                elif opponent_break is None:
+                    result = "losses"
+                else:
+                    result = "losses" if own_break < opponent_break else "wins"
+                rows_by_code[own["code"]][result].append({
+                    "code": opponent["code"], "name": opponent["name"],
+                    "start_date": start_date,
+                    "self_last_board_date": own["last_board_date"],
+                    "self_break_date": own_break, "self_max_lb": own["max_lb"],
+                    "opponent_last_board_date": opponent["last_board_date"],
+                    "opponent_break_date": opponent_break,
+                    "opponent_max_lb": opponent["max_lb"],
+                })
+
+    for stats in rows_by_code.values():
+        for rows in stats.values():
+            rows.sort(key=lambda x: (x["start_date"], x["code"]), reverse=True)
+    return dict(rows_by_code)
+
+
 def derive_leader_maps(daily, current_codes=None):
     """返回老龙、指引映射。
 
@@ -252,6 +299,7 @@ def derive_leader_maps(daily, current_codes=None):
     return {
         "old_dragons": dict(old_dragons), "guides": guides,
         "dragon_seconds": derive_dragon_seconds(cycles, leader_cycles, target_codes),
+        "rivals": derive_rivals(cycles, target_codes),
         "leader_cycle_count": len(leader_cycles), "cycle_count": len(cycles),
         "min_leader_board": MIN_LEADER_BOARD,
     }

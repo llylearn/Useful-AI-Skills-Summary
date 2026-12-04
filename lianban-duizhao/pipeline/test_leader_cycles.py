@@ -109,6 +109,54 @@ class LeaderCycleTests(unittest.TestCase):
         self.assertTrue(all(p["relation"] == SELF_FIRST_LEADER_SECOND for p in rows))
         self.assertEqual({p["stock_date"] for p in rows}, {DAYS[1], DAYS[11]})
 
+    def test_rivals_share_first_board_and_both_reach_second(self):
+        daily = market()
+        add_cycle(daily, "A", 0, 3)
+        add_cycle(daily, "B", 0, 2)
+        add_cycle(daily, "C", 0, 1)
+        add_cycle(daily, "D", 1, 4)
+        result = derive_leader_maps(daily, {"A", "B", "C", "D"})
+        self.assertEqual([x["code"] for x in result["rivals"]["A"]["wins"]], ["B"])
+        self.assertEqual(result["rivals"]["A"]["losses"], [])
+        self.assertEqual([x["code"] for x in result["rivals"]["B"]["losses"]], ["A"])
+        self.assertNotIn("C", result["rivals"], "只到首板的股票不能成为对手")
+        self.assertNotIn("D", result["rivals"], "首板日不同不能成为对手")
+        row = result["rivals"]["A"]["wins"][0]
+        self.assertEqual(row["start_date"], DAYS[0])
+        self.assertEqual(row["self_break_date"], DAYS[3])
+        self.assertEqual(row["opponent_break_date"], DAYS[2])
+        self.assertEqual(row["opponent_max_lb"], 2)
+
+    def test_rivals_same_break_day_is_a_draw(self):
+        daily = market()
+        add_cycle(daily, "A", 0, 3)
+        add_cycle(daily, "B", 0, 3)
+        result = derive_leader_maps(daily, {"A", "B"})
+        self.assertNotIn("A", result["rivals"])
+        self.assertNotIn("B", result["rivals"])
+
+    def test_rivals_active_cycle_beats_already_broken_opponent(self):
+        daily = market()
+        start = len(DAYS) - 3
+        add_cycle(daily, "A", start, 2)
+        add_cycle(daily, "B", start, 3)
+        result = derive_leader_maps(daily, {"A", "B"})
+        self.assertEqual([x["code"] for x in result["rivals"]["A"]["losses"]], ["B"])
+        self.assertEqual([x["code"] for x in result["rivals"]["B"]["wins"]], ["A"])
+        self.assertIsNone(result["rivals"]["B"]["wins"][0]["self_break_date"])
+
+    def test_rival_results_accumulate_across_shared_cycles(self):
+        daily = market()
+        add_cycle(daily, "A", 0, 3)
+        add_cycle(daily, "B", 0, 2)
+        add_cycle(daily, "A", 10, 2)
+        add_cycle(daily, "B", 10, 3)
+        result = derive_leader_maps(daily, {"A"})
+        self.assertEqual(len(result["rivals"]["A"]["wins"]), 1)
+        self.assertEqual(len(result["rivals"]["A"]["losses"]), 1)
+        self.assertEqual(result["rivals"]["A"]["wins"][0]["code"], "B")
+        self.assertEqual(result["rivals"]["A"]["losses"][0]["code"], "B")
+
     def test_dragon_second_breaks_on_same_day(self):
         daily = market()
         add_cycle(daily, "L", 0, 5)
