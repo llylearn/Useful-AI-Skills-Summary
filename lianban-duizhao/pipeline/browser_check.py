@@ -164,7 +164,11 @@ def main():
             text = ev(ws, "document.getElementById('m-guide-cycles').textContent")
             assert expected_name in text and expected_relation in text and "关系日 " in text
             assert "首板 " in text and "→ 断板 " in text
-            print(f"指引弹窗龙头与周期清单通过（{expected} 条，含 {expected_name}）✓")
+            first_guide = ev(ws, "DETAIL[document.querySelector('.c-card.guide').dataset.key].guide_leaders[0]")
+            assert f'地域 {first_guide.get("region") or "—"}' in text, "指引龙头地域未显示"
+            assert f'行业 {first_guide.get("industry") or "—"}' in text, "指引龙头行业未显示"
+            assert ev(ws, "document.querySelectorAll('#m-guide-cycles .cycle-profile').length") == expected
+            print(f"指引弹窗龙头与周期清单通过（{expected} 条，含 {expected_name}：地域 {first_guide.get('region') or '—'} / 行业 {first_guide.get('industry') or '—'}）✓")
             ev(ws, "document.getElementById('stockModalClose').click()")
         if n_second:
             ev(ws, "document.querySelector('.c-card.dragon-second').click()")

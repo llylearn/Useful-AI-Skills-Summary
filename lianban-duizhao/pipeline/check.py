@@ -124,6 +124,7 @@ def main():
             assert period["break_date"] > period["start_date"]
             assert period["max_lb"] >= 5, "指引关联的龙头也必须至少 5 连板"
             assert period["name"] and period["range"] and period["relation_text"]
+            assert "region" in period and "industry" in period, f'{card["name"]} 指引龙头缺地域/行业字段'
             if period["relation"] == SELF_SECOND_LEADER_FIRST:
                 assert period["stock_date"] == period["start_date"] == period["leader_date"]
             elif period["relation"] == SELF_FIRST_LEADER_SECOND:
@@ -182,6 +183,9 @@ def main():
         "rival_opponents": len(data.get("rival_profile_codes") or []),
         "rival_profile_ok": sum(bool(r.get("region") and r.get("industry")) for c in cards for k in ("wins", "losses") for r in c.get(k) or []),
         "rival_current_links": sum(r.get("current_lb") is not None for c in cards for k in ("wins", "losses") for r in c.get(k) or []),
+        "guide_leaders": len(data.get("guide_profile_codes") or []),
+        "guide_profile_ok": sum(bool(p.get("region") and p.get("industry")) for c in cards for p in c["guide_leaders"]),
+        "guide_links_total": sum(len(c["guide_leaders"]) for c in cards),
         "old_cycles": sum(len(c["old_dragon_cycles"]) for c in cards),
         "guide_links": sum(len(c["guide_leaders"]) for c in cards),
         "guide_first_first": sum(any(p["relation"] == FIRST_FIRST for p in c["guide_leaders"]) for c in cards),

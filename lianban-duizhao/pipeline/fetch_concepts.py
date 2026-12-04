@@ -187,8 +187,8 @@ def main():
     targets = {}  # code -> {"industry":..., "region":..., "concepts":[...]}
     for c in d["cur_cards"] + d["his_cards"]:
         targets.setdefault(c["code"], {"industry": hybk.get(c["code"], ""), "region": "", "concepts": []})
-    # 历史输赢对手也需要地域/行业，但不需要扫描今日领涨概念。
-    for code in d.get("rival_profile_codes", []):
+    # 历史输赢对手与指引龙头也需要地域/行业，但不需要扫描今日领涨概念。
+    for code in d.get("rival_profile_codes", []) + d.get("guide_profile_codes", []):
         targets.setdefault(code, {"industry": hybk.get(code, ""), "region": "", "concepts": []})
     cur_codes = {c["code"] for c in d["cur_cards"]}
     # 断点续跑:仅限同一天(领涨概念按当日涨幅,跨天必须重扫);已有数据保留,只补缺的

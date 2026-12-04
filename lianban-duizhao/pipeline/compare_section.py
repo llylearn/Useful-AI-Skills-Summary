@@ -51,6 +51,18 @@ def enrich_rival_rows(rows, extra, current_lb):
     return enriched
 
 
+def enrich_cycle_rows(rows, extra):
+    """给指引/周期行补所属地域与行业；无源数据留空，不推测。"""
+    enriched = []
+    for row in rows:
+        item = dict(row)
+        profile = extra.get(row["code"]) or {}
+        item["industry"] = profile.get("industry", "")
+        item["region"] = profile.get("region", "")
+        enriched.append(item)
+    return enriched
+
+
 def main():
     hist, cur = load()
     current_codes = {s["code"] for s in cur["stocks"]}
@@ -82,7 +94,7 @@ def main():
         ex = extra.get(code) or {}
         turnover_amount = (turnover.get(CUR_DATE) or {}).get(code)
         old_cycles = leader["old_dragons"].get(code, [])
-        guide_leaders = leader["guides"].get(code, [])
+        guide_leaders = enrich_cycle_rows(leader["guides"].get(code, []), extra)
         dragon_seconds = leader["dragon_seconds"].get(code, [])
         rivals = leader["rivals"].get(code, {"wins": [], "losses": []})
         wins = enrich_rival_rows(rivals["wins"], extra, current_lb)
@@ -114,6 +126,10 @@ def main():
         row["code"] for card in cur_cards for kind in ("wins", "losses")
         for row in card[kind]
     })
+    # 指引关联的龙头同样需要地域/行业，单独列一份供资料脚本补齐。
+    guide_profile_codes = sorted({
+        row["code"] for card in cur_cards for row in card["guide_leaders"]
+    })
     out = {
         "cur_date": CUR_DATE,
         "cur_total": cur["total"],
@@ -140,12 +156,14 @@ def main():
         "guide_rule": "first-first same-day>=2 OR cross-board distinct-leaders>=2",
         "rival_rule": "same first-board date; both max_lb>=2; earlier break loses; same-day break draws",
         "rival_profile_codes": rival_profile_codes,
+        "guide_profile_codes": guide_profile_codes,
         "n_rival_stock": sum(bool(c["wins"] or c["losses"]) for c in cur_cards),
     }
     (BASE / "section_data.json").write_text(json.dumps(out, ensure_ascii=False), "utf-8")
     print(f'今日 {len(cur_cards)} 只 / 最高 {out["max_lb"]} 板 / 老龙 {out["n_old_dragon"]} / 指引 {out["n_guide"]} / 龙二 {out["n_dragon_second"]}')
     print(f'2024 年以来完整老龙周期 {out["leader_cycle_count"]} 个；历史对照组已移除')
     print(f'同首板输赢：{out["n_rival_stock"]} 只今日股有战绩，涉及 {len(rival_profile_codes)} 个对手')
+    print(f'指引关联龙头 {len(guide_profile_codes)} 只，地域行业随资料脚本补齐')
     for card in cur_cards:
         if card["old_dragon_cycles"] or card["guide_leaders"] or card["dragon_second"]:
             print(card["name"],
