@@ -17,6 +17,7 @@ EXPECTED = {
     "lianban-duizhao",
     "letter-hint",
     "fupan-a-share",
+    "xunlong-kanban",
 }
 REQUIRED = {
     "dsh-tui-guide": ["configuration.md", "user-guide.md"],
@@ -39,6 +40,7 @@ REQUIRED = {
         "examples/梯队看板_2026-12-04.html",
     ],
     "fupan-a-share": ["使用说明.md"],
+    "xunlong-kanban": ["pipeline/xunlong.py", "pipeline/requirements.txt"],
     "letter-hint": [
         "使用说明.md", "pipeline/letter_hint.py", "pipeline/check_letter_browser.py",
         "pipeline/requirements.txt", "examples/字母暗示_2026-12-02.html",

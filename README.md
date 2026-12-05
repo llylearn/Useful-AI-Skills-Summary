@@ -1,6 +1,6 @@
 # Useful AI Skills Summary
 
-整理日期：2026-11-11（2026-12-04 更新）。此包汇总当前使用的 **8 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
+整理日期：2026-11-11（2026-12-05 更新）。此包汇总当前使用的 **9 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
 
 ## 技能总览
 
@@ -14,6 +14,13 @@
 | `lianban-duizhao` | 技能 id 为 **`tidui-kanban`**；“梯队看板”“今日梯队”，只保留今日梯队，含老龙/指引/龙二及周期弹窗 | Python 3.8+、requests、websocket-client、chardet、openpyxl；最新数据需网络，验收需 Chrome |
 | `letter-hint` | “字母暗示”“名称暗示”，封至收盘股票按拼音首字母和两字母组合归类 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
 | `fupan-a-share` | **“复盘A股”**，串行生成封板时间线 Excel、字母暗示 HTML、梯队看板 HTML | 编排技能；依赖 `seal-timeline`、`letter-hint`、`tidui-kanban` |
+| `xunlong-kanban` | **“寻龙看板”**，主板非 ST、首板后横盘、自身 250 日低位，输出单文件 HTML | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json`；最新数据需网络 |
+
+### 2026-12-05 更新
+
+- 新增 `xunlong-kanban`（寻龙看板）：主板非 ST、最近 5 个完整交易周、首板后 5-23 日横盘、首板前低波、自身 250 日分位 ≤30%，输出单文件 HTML。
+- 只产出 HTML，不再生成 CSV / Excel。
+- 依赖 `tidui-kanban` 的 `pipeline/kaipan_history.json`；最新数据需网络。
 
 ### 2026-12-04 更新
 
@@ -38,6 +45,7 @@ Useful-AI-Skills-Summary/
 ├── history-combo-derive/
 ├── lianban-duizhao/           # SKILL.md 内 name: tidui-kanban
 ├── letter-hint/
+├── xunlong-kanban/           # SKILL.md 内 name: xunlong-kanban
 └── fupan-a-share/
 ```
 
