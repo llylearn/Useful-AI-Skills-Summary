@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import sys
 import time
 from collections import Counter
@@ -22,10 +23,15 @@ from pathlib import Path
 
 import requests
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 HOME = Path.home()
 DEFAULT_POOL = HOME / ".dsh/skills/lianban-duizhao/pipeline/kaipan_history.json"
 DEFAULT_ROOT = HOME / "Documents/A/大A/每日复盘"
+IS_WINDOWS = sys.platform.startswith("win")
+# Windows 平铺到桌面/临时文件；macOS/Linux 走复盘归档目录；DESKTOP_DIR 可覆盖 Windows 目录
+DEFAULT_DESKTOP = Path(
+    os.environ.get("DESKTOP_DIR", str(HOME / "Desktop/临时文件"))
+)
 SINA_URL = (
     "https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
     "CN_MarketData.getKLineData"
@@ -1165,6 +1171,8 @@ def main():
 
     if args.out_dir:
         out_dir = Path(args.out_dir).expanduser()
+    elif IS_WINDOWS:
+        out_dir = DEFAULT_DESKTOP
     else:
         root = Path(args.root).expanduser()
         out_dir = root / str(target.year) / "{}月".format(target.month) / str(target.day)

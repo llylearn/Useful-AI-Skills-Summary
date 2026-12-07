@@ -11,14 +11,14 @@ whenToUse: 用户说「复盘A股」「A股复盘」「复盘今日A股」或要
 
 ## 一、固定产出
 
-四项必须使用同一个目标交易日 `<YYYY-MM-DD>`。前三项主输出仍放在 `~/Desktop/临时文件/`；第四项寻龙看板按其原规则输出到归档目录 `~/Documents/A/大A/每日复盘/<年>/<月>月/<日>/`：
+四项必须使用同一个目标交易日 `<YYYY-MM-DD>`。前三项主输出仍放在 `~/Desktop/临时文件/`；第四项寻龙看板按平台分流：Windows 输出到 `~/Desktop/临时文件/`（平铺，`DESKTOP_DIR` 可覆盖），macOS/Linux 输出到 `~/Documents/A/大A/每日复盘/<年>/<月>月/<日>/`：
 
 | 顺序 | 原 skill | 主产出 | 原留档位置 |
 |---|---|---|---|
 | 1 | `seal-timeline` | `封板时间线_<YYYY-MM-DD>.xlsx` | `~/.dsh/skills/lianban-duizhao/pipeline/` |
 | 2 | `letter-hint` | `字母暗示_<YYYY-MM-DD>.html` | `~/.dsh/skills/letter-hint/pipeline/` |
 | 3 | `tidui-kanban` | `梯队看板_<YYYY-MM-DD>.html` | `~/.dsh/skills/lianban-duizhao/pipeline/` |
-| 4 | `xunlong-kanban` | `寻龙看板_<YYYY-MM-DD>.html` | `~/Documents/A/大A/每日复盘/<年>/<月>月/<日>/` |
+| 4 | `xunlong-kanban` | `寻龙看板_<YYYY-MM-DD>.html` | Windows：`~/Desktop/临时文件/`；macOS/Linux：`~/Documents/A/大A/每日复盘/<年>/<月>月/<日>/` |
 
 - 文件格式、基本文件名、输出目录和双端 SHA-256 一致性要求均不得改变。
 - 同日重跑覆盖同名文件，不添加 `_v2`、`_复盘`、`_更新` 等后缀，不额外建立汇总报告。
@@ -39,7 +39,7 @@ whenToUse: 用户说「复盘A股」「A股复盘」「复盘今日A股」或要
 
 1. 用户指定交易日时，四项都使用该日期；未指定时，先确定同一个当天或最近已完成交易日，再贯穿四项执行。
 2. 周末、节假日或当天尚无完整交易数据时，按原 skill 规则回退最近交易日；不要让四份文件落在不同日期。
-3. Windows 统一使用 `~/.dsh/skills/.venv/Scripts/python.exe`，前三项主输出目录为 `~/Desktop/临时文件`；可用原脚本支持的 `DESKTOP_DIR`、`REVIEW_DIR` 或 `--out` 覆盖目录，但不能改文件名。寻龙看板按其原规则输出到 `~/Documents/A/大A/每日复盘/<年>/<月>月/<日>/`，文件名固定 `寻龙看板_<YYYY-MM-DD>.html`。
+3. Windows 统一使用 `~/.dsh/skills/.venv/Scripts/python.exe`，前三项主输出目录为 `~/Desktop/临时文件`；可用原脚本支持的 `DESKTOP_DIR`、`REVIEW_DIR` 或 `--out` 覆盖目录，但不能改文件名。寻龙看板按平台分流：Windows 平铺到 `~/Desktop/临时文件/`（`DESKTOP_DIR` 或 `--out-dir` 可覆盖），macOS/Linux 归档到 `~/Documents/A/大A/每日复盘/<年>/<月>月/<日>/`，文件名固定 `寻龙看板_<YYYY-MM-DD>.html`。
 4. 四项串行执行，避免并发抓取触发行情源限流。先完成封板时间线，再让字母暗示复用其有效事件缓存，然后生成梯队看板，最后跑寻龙看板——它依赖 `tidui-kanban` 更新到目标日的 `kaipan_history.json` 涨停池，必须放在梯队看板之后。
 
 ## 四、执行与验收
@@ -58,12 +58,12 @@ whenToUse: 用户说「复盘A股」「A股复盘」「复盘今日A股」或要
 
 ### 4. 寻龙看板
 
-严格按 `xunlong-kanban` 的流程，以同一目标交易日运行 `~/.dsh/skills/xunlong-kanban/pipeline/xunlong.py --date <YYYY-MM-DD>`（默认 5 周窗口、仅主板 60/00、非 ST）。确认终端打印的「窗口 / 涨停 / 单板 / 硬条件 / 低波 / 质量」数量与 HTML 头部统计一致；HTML 可离线打开，卡片与全量表按距中位价升序；输出到 `~/Documents/A/大A/每日复盘/<年>/<月>月/<日>/寻龙看板_<YYYY-MM-DD>.html`，文件名日期与目标日一致。只产出 HTML，不生成 CSV / Excel。
+严格按 `xunlong-kanban` 的流程，以同一目标交易日运行 `~/.dsh/skills/xunlong-kanban/pipeline/xunlong.py --date <YYYY-MM-DD>`（默认 5 周窗口、仅主板 60/00、非 ST）。确认终端打印的「窗口 / 涨停 / 单板 / 硬条件 / 低波 / 质量」数量与 HTML 头部统计一致；HTML 可离线打开，卡片与全量表按距中位价升序；Windows 输出到 `~/Desktop/临时文件/寻龙看板_<YYYY-MM-DD>.html`，macOS/Linux 输出到 `~/Documents/A/大A/每日复盘/<年>/<月>月/<日>/`，文件名日期与目标日一致。只产出 HTML，不生成 CSV / Excel。
 
 ### 5. 汇总检查
 
 - 四份主文件均存在，文件名中的日期一致。
-- 前三项每份主文件与其原留档文件同名且 SHA-256 一致；寻龙看板按其归档目录和日期目录结构核对（无双端 hash 要求）。
+- 前三项每份主文件与其原留档文件同名且 SHA-256 一致；寻龙看板单端输出，核对平台对应目录（Windows 桌面临时文件平铺 / macOS/Linux 日期归档）与文件名日期即可。
 - 各原 skill 的 Python、Excel、周期算法和浏览器验收均真实执行并通过；不得把历史基线当作本次验收结果。
 - 若某一项失败，不得声称“四项全部完成”。可继续完成不受影响的独立项，但不得复用其他日期的缓存冒充目标日数据；最终明确列出失败项、原因和已成功文件。
 
