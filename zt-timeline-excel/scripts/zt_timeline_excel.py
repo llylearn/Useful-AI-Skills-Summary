@@ -10,6 +10,7 @@
 用法: python3 ~/.hermes/scripts/zt_timeline_excel.py [YYYYMMDD]
 """
 import json
+import os
 import re
 import sys
 import time
@@ -592,7 +593,8 @@ def main():
     code_info = {}  # code -> (名称, 行业, 连板数)  (区域 sheet 用, 不受排序影响)
     minute_rows = {}   # code -> 分时原始行(联动表用)
     prev_closes = {}   # code -> 昨收(联动表红绿判定的基准)
-    today = datetime.date.today().strftime("%Y%m%d")
+    # ZT_LIVE_DATE: 盘前/收盘后重跑上一交易日时，用它把该日当作「当天」走腾讯实时通道
+    today = os.environ.get("ZT_LIVE_DATE") or datetime.date.today().strftime("%Y%m%d")
     use_history = (date != today)  # 历史日期: 腾讯分时不支持回看, 走新浪1分钟K线
     for s in zt:
         zt_price = s["p"] / 1000.0  # 东财池 p 是价格×1000
@@ -754,7 +756,7 @@ def main():
         ws.column_dimensions[ws.cell(row=1, column=ci).column_letter].width = 7.5
     ws.freeze_panes = "D2"
 
-    # ---- Sheet2: 最高板联动 (最高板炸板后 / 历史高标翻红后的 2 分钟) ----
+    # ---- Sheet2: 龙头联动 (龙头炸板后 / 老龙与历史高标翻红后的 2 分钟) ----
     moment_series = {c: zt_linkage.parse_series(r) for c, r in minute_rows.items()}
     link = zt_linkage.collect(date, records, moment_series, prev_closes,
                               is_today=not use_history)
@@ -897,12 +899,12 @@ def main():
 
     out_dir = "/Users/limou/Documents/A/大A/每日复盘/{}/{}月/{}".format(
         date_dash[0:4], int(date_dash[5:7]), int(date_dash[8:10]))
-    import os
     os.makedirs(out_dir, exist_ok=True)
     out = f"{out_dir}/封板时间线_{date_dash}.xlsx"
     wb.save(out)
     print(f"已生成 {out}  ({len(records)} 只股票, {len(time_cols)} 个时间列, 分时背离 {len(div_rows)} 分钟, 区域 {len(regions)} 只有效)")
-    print(f"最高板联动: 今日最高板 {link_stat['top']} 炸板后上板 {link_stat['ups']}/炸板 {link_stat['downs']}; "
+    print(f"龙头联动: 今日龙头 {link_stat['top']} 炸板后上板 {link_stat['ups']}/炸板 {link_stat['downs']}; "
+          f"老龙 {link_stat['dragons']} 窗口内命中 {link_stat['dragon_hits']}; "
           f"历史高标 {link_stat['hist']} 翻红 {link_stat['anchor']} → 上板 {link_stat['hist_ups']}/"
           f"骤拉 {link_stat['surges']}/转绿炸板 {link_stat['greens']}")
 

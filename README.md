@@ -15,7 +15,14 @@
 | `letter-hint` | “字母暗示”“名称暗示”，封至收盘股票按拼音首字母和两字母组合归类 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
 | `fupan-a-share` | **“复盘A股”**，串行生成封板时间线 Excel、字母暗示 HTML、梯队看板 HTML | 编排技能；依赖 `seal-timeline`、`letter-hint`、`tidui-kanban` |
 | `xunlong-kanban` | **“寻龙看板”**，主板非 ST、首板后横盘、自身 250 日低位，输出单文件 HTML | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json`；最新数据需网络 |
-| `zt-timeline-excel` | **“封板时间线”**，每日涨停/炸板/漏单分钟矩阵，第二个 sheet 为「最高板联动」 | Python 3.8+、openpyxl；实时数据需网络 |
+| `zt-timeline-excel` | **“封板时间线”**，每日涨停/炸板/漏单分钟矩阵，第二个 sheet 为「龙头联动」（今日龙头 + 老龙 + 历史高标） | Python 3.8+、openpyxl；实时数据需网络 |
+
+### 2026-12-09 更新
+
+- 第二张表由「最高板联动」改名 **「龙头联动」**：今日龙头（最高板）炸板后、以及老龙 / 最近历史高标翻红后 2 分钟内的联动。
+- 新增老龙名单 `九阳股份 002242`、`华胜天成 600410`（`zt_linkage.OLD_DRAGONS`，用户指定）。
+- 翻红类段落统一成一张按时间排序的联动表（`上板 / 骤拉 / 转绿` 类型列），窗口外事件仍进「备查」行。
+- 昨日涨停池加本地缓存（`~/.hermes/scripts/.zt_pool_cache.json`），避免接口抖动把「昨日池」换成更早一天；新增 `ZT_LIVE_DATE` 环境变量，盘前/收盘后可重跑上一交易日且仍走实时通道。
 
 ### 2026-12-08 更新
 

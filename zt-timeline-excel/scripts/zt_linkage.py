@@ -13,6 +13,7 @@
 """
 import datetime
 import gzip
+import os
 import json
 import re
 import time
@@ -206,9 +207,35 @@ def surge_after(series, anchor):
 
 
 # ---------------------------------------------------------------- 历史高标
+POOL_CACHE = os.path.expanduser("~/.hermes/scripts/.zt_pool_cache.json")
+_POOL_FIELDS = ("c", "n", "lbc")
+
+
+def _load_pool_cache():
+    try:
+        with open(POOL_CACHE, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_pool_cache(cache):
+    """只留最近 60 个交易日，避免缓存无限增长"""
+    try:
+        keep = dict(sorted(cache.items())[-60:])
+        with open(POOL_CACHE, "w", encoding="utf-8") as fh:
+            json.dump(keep, fh, ensure_ascii=False)
+    except OSError:
+        pass
+
+
 def load_recent_pools(date_str, days=HISTORY_DAYS):
-    """往回取最近 days 个交易日的涨停池 [(YYYYMMDD, pool_rows), ...]（最近的在前）"""
+    """往回取最近 days 个交易日的涨停池 [(YYYYMMDD, pool_rows), ...]（最近的在前）
+    取到的池子落本地缓存: 历史池不会再变, 缓存后既可避免接口抖动把「昨日池」换成更早一天,
+    也能让每天只补一个日期。"""
     cursor = datetime.datetime.strptime(date_str, "%Y%m%d").date()
+    cache = _load_pool_cache()
     probes, pools = 0, []
     while len(pools) < days and probes < days * 3:
         cursor -= datetime.timedelta(days=1)
@@ -216,15 +243,20 @@ def load_recent_pools(date_str, days=HISTORY_DAYS):
         if cursor.weekday() >= 5:
             continue
         ds = cursor.strftime("%Y%m%d")
-        try:
-            data = json.loads(fetch(PUSH2EX.format(pool="ZT", date=ds)))["data"] or {}
-        except Exception:  # noqa: BLE001
-            continue
-        # 注意: 该接口的 qdate 恒为「最近交易日」, 不能用它判断 ds 是否为交易日;
-        # 请求历史日期时会返回该日池子, 只有停牌/休市才可能为空, 空池直接跳过
-        rows = data.get("pool") or []
+        rows = cache.get(ds) or []
+        if not rows:
+            try:
+                data = json.loads(fetch(PUSH2EX.format(pool="ZT", date=ds)))["data"] or {}
+            except Exception:  # noqa: BLE001
+                continue
+            # 注意: 该接口的 qdate 恒为「最近交易日」, 不能用它判断 ds 是否为交易日;
+            # 请求历史日期时会返回该日池子, 只有停牌/休市才可能为空, 空池直接跳过
+            rows = [{k: row.get(k) for k in _POOL_FIELDS} for row in (data.get("pool") or [])]
+            if rows:
+                cache[ds] = rows
         if rows:
             pools.append((ds, rows))
+    _save_pool_cache(cache)
     return pools
 
 
@@ -251,10 +283,16 @@ def _event_minutes(events, types):
     return out
 
 
+OLD_DRAGONS = [
+    ("002242", "九阳股份"),
+    ("600410", "华胜天成"),
+]
+
+
 def collect(date_str, records, series, prev_closes, is_today=True, window=WINDOW):
     """records: [(code, name, hybk, result, events, lbc), ...]
-    今日最高板按「今日冲击板位」算: 封住的用 lbc; 炸板的用 昨日连板+1,
-    这样最高板当天炸板收绿时它仍是锚点, 不会被次高板顶掉。"""
+    今日龙头按「今日冲击板位」算: 封住的用 lbc; 炸板的用 昨日连板+1,
+    这样龙头当天炸板收绿时它仍是锚点, 不会被次高板顶掉。"""
     global WINDOW
     WINDOW = window
     info = {}
@@ -275,7 +313,7 @@ def collect(date_str, records, series, prev_closes, is_today=True, window=WINDOW
             i["yest"] = yest_lb.get(code, 0)
             i["height"] = i["yest"] + 1
 
-    # 一、今日最高板
+    # 一、今日龙头
     max_height = max((i["height"] for i in info.values()), default=0)
     tops = []
     for code, i in info.items():
@@ -305,61 +343,90 @@ def collect(date_str, records, series, prev_closes, is_today=True, window=WINDOW
                      "breaks": breaks, "blocks": blocks})
     tops.sort(key=lambda x: (-x["height"], -x["lbc"], x["name"]))
 
-    # 二、最近历史高标
+    # 二、老龙（用户指定名单；与历史高标一样按「翻红」找锚点）
+    dragons = []
+    for code, name in OLD_DRAGONS:
+        dragons.append(_flip_analysis(code, name, "老龙", info, series,
+                                      prev_closes, is_today, date_str))
+
+    # 三、最近历史高标
     hist = pick_history(pools, zt_codes)
     hist_data = None
     if hist:
-        code = hist["code"]
-        if is_today:
-            rows, prev = qq_minute(code)
-        else:
-            rows, prev = sina_minute(code, date_str), sina_prev_close(code, date_str)
-        hseries = parse_series(rows)
-        cross_red = red_crossings(hseries, prev)
-        anchor = cross_red[-1] if cross_red else None
-        ups, surges, greens = [], [], []
-        if anchor:
-            for c2, i2 in info.items():
-                if c2 == code:
+        label = (f"{hist['date'][:4]}-{hist['date'][4:6]}-{hist['date'][6:]} {hist['lb']} 板"
+                 f"（最近 {HISTORY_DAYS} 个交易日最高连板）")
+        hist_data = _flip_analysis(hist["code"], hist["name"], label, info,
+                                   series, prev_closes, is_today, date_str)
+    return {"tops": tops, "dragons": dragons, "hist": hist_data,
+            "max_height": max_height}
+
+
+def _load_anchor_series(code, is_today, date_str):
+    if is_today:
+        rows, prev = qq_minute(code)
+    else:
+        rows = sina_minute(code, date_str)
+        prev = sina_prev_close(code, date_str)
+    return parse_series(rows), prev
+
+
+def _flip_analysis(code, name, label, info, series, prev_closes, is_today, date_str):
+    """锚点股当日翻红后 2 分钟窗口内: 谁上板 / 谁骤拉后上板 / 谁由红转绿后炸板"""
+    blk = {"code": code, "name": name, "label": label, "has_series": False,
+           "anchor": None, "first_red": None, "prev_close": None,
+           "close_pct": None, "low_pct": None,
+           "ups": [], "surges": [], "greens": [], "error": None}
+    try:
+        s, prev = _load_anchor_series(code, is_today, date_str)
+    except Exception as exc:  # noqa: BLE001 - 单只取数失败不影响整张表
+        blk["error"] = str(exc)
+        return blk
+    blk["has_series"] = bool(s)
+    blk["prev_close"] = prev
+    if not s or not prev:
+        return blk
+    prices = [p for _, p in s]
+    blk["close_pct"] = (prices[-1] - prev) / prev * 100.0
+    blk["low_pct"] = (min(prices) - prev) / prev * 100.0
+    cross_red = red_crossings(s, prev)
+    blk["first_red"] = cross_red[0] if cross_red else None
+    anchor = cross_red[-1] if cross_red else None
+    blk["anchor"] = anchor
+    if not anchor:
+        return blk
+    a = TRADE_INDEX[anchor]
+    ups, surges, greens = [], [], []
+    for c2, i2 in info.items():
+        if c2 == code:
+            continue
+        for t, typ in i2["events"]:
+            if typ in UP_TYPES and _in_window(anchor, t):
+                ups.append((t, i2["name"], i2["height"], typ, TRADE_INDEX[t] - a))
+        up_events = _event_minutes(i2["events"], UP_TYPES)
+        surge = surge_after(series.get(c2) or [], anchor)
+        if surge and up_events:
+            end_idx = TRADE_INDEX[surge[2]]
+            after = [e for e in up_events if e[0] >= end_idx]
+            if after:
+                seal = min(after, key=lambda e: e[0])
+                surges.append((surge[0], i2["name"], i2["height"], surge[1],
+                               seal[1], TRADE_INDEX[seal[1]] - a))
+        break_events = _event_minutes(i2["events"], ("炸板",))
+        if break_events:
+            for gt in green_crossings(series.get(c2) or [], prev_closes.get(c2)):
+                if not _in_window(anchor, gt):
                     continue
-                for t, typ in i2["events"]:
-                    if typ in UP_TYPES and _in_window(anchor, t):
-                        ups.append((t, i2["name"], i2["height"], typ,
-                                    TRADE_INDEX[t] - TRADE_INDEX[anchor]))
-                up_events = _event_minutes(i2["events"], UP_TYPES)
-                surge = surge_after(series.get(c2) or [], anchor)
-                if surge and up_events:
-                    end_idx = TRADE_INDEX[surge[2]]
-                    after = [e for e in up_events if e[0] >= end_idx]
-                    if after:
-                        seal = min(after, key=lambda e: e[0])
-                        surges.append((surge[0], i2["name"], i2["height"], surge[1],
-                                       seal[1], TRADE_INDEX[seal[1]] - TRADE_INDEX[anchor]))
-                break_events = _event_minutes(i2["events"], ("炸板",))
-                if break_events:
-                    for gt in green_crossings(series.get(c2) or [], prev_closes.get(c2)):
-                        if not _in_window(anchor, gt):
-                            continue
-                        gidx = TRADE_INDEX[gt]
-                        after = [e for e in break_events if e[0] >= gidx]
-                        if after:
-                            brk = min(after, key=lambda e: e[0])
-                            greens.append((gt, i2["name"], i2["height"], brk[1],
-                                           TRADE_INDEX[brk[1]] - TRADE_INDEX[anchor]))
-                        break
-            ups.sort(key=lambda x: (TRADE_INDEX[x[0]], x[1]))
-            surges.sort(key=lambda x: (x[5], x[0], x[1]))
-            greens.sort(key=lambda x: (x[4], x[0], x[1]))
-        prices = [p for _, p in hseries]
-        close_pct = (prices[-1] - prev) / prev * 100.0 if prices and prev else None
-        low_pct = (min(prices) - prev) / prev * 100.0 if prices and prev else None
-        hist_data = {
-            "code": code, "name": hist["name"], "lb": hist["lb"], "date": hist["date"],
-            "prev_close": prev, "first_red": cross_red[0] if cross_red else None,
-            "anchor": anchor, "ups": ups, "surges": surges, "greens": greens,
-            "has_series": bool(hseries), "close_pct": close_pct, "low_pct": low_pct,
-        }
-    return {"tops": tops, "hist": hist_data, "max_height": max_height}
+                gidx = TRADE_INDEX[gt]
+                after = [e for e in break_events if e[0] >= gidx]
+                if after:
+                    brk = min(after, key=lambda e: e[0])
+                    greens.append((gt, i2["name"], i2["height"], brk[1],
+                                   TRADE_INDEX[brk[1]] - a))
+                break
+    blk["ups"] = sorted(ups, key=lambda x: (TRADE_INDEX[x[0]], x[1]))
+    blk["surges"] = sorted(surges, key=lambda x: (x[5], x[0], x[1]))
+    blk["greens"] = sorted(greens, key=lambda x: (x[4], x[0], x[1]))
+    return blk
 
 
 # ---------------------------------------------------------------- 写 sheet
@@ -388,7 +455,10 @@ def _table_header(ws, row, headers):
     ws.row_dimensions[row].height = 20
 
 
-def _note(ws, row, text, span=5, height=30):
+_COL_WIDTH = {1: 12, 2: 30, 3: 38, 4: 78, 5: 93}
+
+
+def _note(ws, row, text, span=5, height=None):
     cell = ws.cell(row=row, column=1, value=text)
     cell.font = Font(size=9, color="FF748095")
     cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
@@ -396,6 +466,12 @@ def _note(ws, row, text, span=5, height=30):
         ws.cell(row=row, column=c).border = BORDER
     if span > 1:
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=span)
+    if height is None:
+        # 按合并列宽估算行数: 中文按 2 个单位宽, 每行 ~列宽 个单位
+        units = sum(2 if ord(ch) > 127 else 1 for ch in str(text))
+        per_line = max(20, _COL_WIDTH.get(span, 93))
+        lines = max(1, (units + per_line - 1) // per_line)
+        height = min(96, 16 * lines + 8)
     ws.row_dimensions[row].height = height
 
 
@@ -411,34 +487,108 @@ def _data_row(ws, row, cells, fill=None, font=None):
     ws.row_dimensions[row].height = 18
 
 
+def _flip_block(ws, row, blk):
+    """翻红锚点段: 一行概况 + 一张按时间排序的联动表(类型列区分上板/骤拉/转绿)"""
+    head = f"{blk['name']} {blk['code']}｜{blk['label']}" if blk["label"] else f"{blk['name']} {blk['code']}"
+    if blk["error"]:
+        _note(ws, row, head + f"｜取分时失败：{blk['error']}")
+        return row + 1
+    if not blk["has_series"]:
+        _note(ws, row, head + "｜今日无分时数据（停牌/数据源异常），无法定位翻红锚点。")
+        return row + 1
+    if not blk["anchor"]:
+        _note(ws, row, head + f"｜今日全天未翻红（收盘 {blk['close_pct']:+.1f}%），无锚点。")
+        return row + 1
+
+    first = f"首次翻红 {blk['first_red']}，" if blk["first_red"] else ""
+    ctx = f"今日{first}最后一次站上昨收 {blk['anchor']}（昨收 {blk['prev_close']:.2f}）"
+    ctx += f"，全天最低 {blk['low_pct']:+.1f}%、收盘 {blk['close_pct']:+.1f}%"
+    _note(ws, row, head + "｜" + ctx)
+    ws.cell(row=row, column=1).font = Font(bold=True, size=10, color="FF172033")
+    row += 1
+
+    a = TRADE_INDEX[blk["anchor"]]
+    sur_in = [x for x in blk["surges"] if x[5] <= WINDOW]
+    sur_out = [x for x in blk["surges"] if x[5] > WINDOW]
+    grn_in = [x for x in blk["greens"] if x[4] <= WINDOW]
+    grn_out = [x for x in blk["greens"] if x[4] > WINDOW]
+    uniq = len({x[1] for x in blk["ups"]})
+    _note(ws, row, f"窗口内 {WINDOW} 分钟：上板 {len(blk['ups'])} 次（{uniq} 只）、"
+                   f"骤拉≥{SURGE_PCT:.0f}% 且上板 {len(sur_in)} 只、"
+                   f"转绿且炸板 {len(grn_in)} 只")
+    row += 1
+
+    _table_header(ws, row, ["时间", "股票", "板位", "类型 / 后续", "距锚点(分)"])
+    row += 1
+    rows = []
+    for t, n, lb, typ, d in blk["ups"]:
+        rows.append((TRADE_INDEX[t], t, n, lb, f"上板 / {typ}", d, "up", typ))
+    for t, n, lb, gain, seal, sd in sur_in:
+        rows.append((TRADE_INDEX[t], t, n, lb,
+                     f"骤拉 +{gain:.1f}% → 上板 {seal}（+{sd} 分）",
+                     TRADE_INDEX[t] - a, "surge", ""))
+    for t, n, lb, brk, bd in grn_in:
+        rows.append((TRADE_INDEX[t], t, n, lb,
+                     f"转绿 → 炸板 {brk}（+{bd} 分）",
+                     TRADE_INDEX[t] - a, "green", ""))
+    rows.sort(key=lambda x: (x[0], x[2]))
+    if not rows:
+        _note(ws, row, "（无）")
+        row += 1
+    for _, t, n, lb, desc, d, kind, typ in rows:
+        if kind == "up":
+            fill = PatternFill("solid", fgColor="FFC00000" if typ == "封板" else "FF4472C4")
+            font = Font(size=9, bold=True, color="FFFFFFFF")
+        elif kind == "surge":
+            fill = PatternFill("solid", fgColor="FFFFF2CC")
+            font = Font(size=9, color="FF273444")
+        else:
+            fill = PatternFill("solid", fgColor="FFE2F0D9")
+            font = Font(size=9, color="FF273444")
+        _data_row(ws, row, [t, n, f"{lb}板", desc, d], fill=fill, font=font)
+        row += 1
+
+    outs = []
+    if sur_out:
+        outs.append("窗口外才上板：" + "、".join(
+            f"{x[1]}（+{x[5]} 分，{x[4]}）" for x in sur_out))
+    if grn_out:
+        outs.append("窗口外才炸板：" + "、".join(
+            f"{x[1]}（+{x[4]} 分，{x[3]}）" for x in grn_out))
+    if outs:
+        _note(ws, row, "；".join(outs))
+        row += 1
+    return row
+
+
 def write_sheet(wb, date_dash, data):
-    ws = wb.create_sheet("最高板联动", 1)
+    ws = wb.create_sheet("龙头联动", 1)
     ws.sheet_view.showGridLines = False
     for col, w in {"A": 12, "B": 18, "C": 8, "D": 40, "E": 15}.items():
         ws.column_dimensions[col].width = w
 
     ws.merge_cells("A1:E1")
-    cell = ws.cell(row=1, column=1, value=f"最高板联动｜{date_dash}")
+    cell = ws.cell(row=1, column=1, value=f"龙头联动｜{date_dash}")
     cell.font = Font(bold=True, size=16, color="FF172033")
     cell.alignment = Alignment(horizontal="left", vertical="center")
     ws.row_dimensions[1].height = 30
 
     ws.merge_cells("A2:E2")
     cell = ws.cell(row=2, column=1, value=(
-        f"口径：锚点后 {WINDOW} 分钟内；封板=首次封板、回封=炸板后再封；"
+        f"口径：锚点后 {WINDOW} 分钟内；上板=首次封板或炸板后回封；"
         f"骤拉=连续 1~2 分钟涨幅≥{SURGE_PCT:.0f}%；红绿=相对昨收。"
-        f"②③ 只把窗口内发生的上板/炸板计入，窗口外的单独列在备查行"))
+        f"窗口外的上板/炸板单独列在备查行，不计入窗口内"))
     cell.font = Font(size=9, color="FF748095")
     cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
     ws.row_dimensions[2].height = 30
 
     row = 4
-    _section(ws, row, "一、今日最高板")
+    _section(ws, row, "一、今日龙头（最高板）")
     row += 1
 
     tops = data["tops"]
     if not tops:
-        _note(ws, row, "今日涨停池为空，无最高板。")
+        _note(ws, row, "今日涨停池为空，无龙头。")
         row += 2
     for top in tops:
         first_seal = next((t for t, typ in top["events"] if typ == "封板"), None)
@@ -453,7 +603,7 @@ def write_sheet(wb, date_dash, data):
         ws.cell(row=row, column=1).font = Font(bold=True, size=10, color="FF172033")
         row += 1
         if not top["breaks"]:
-            _note(ws, row, "全天未炸板，无「炸板后 2 分钟」联动；后续交易日最高板若炸板，"
+            _note(ws, row, "全天未炸板，无「炸板后 2 分钟」联动；后续交易日龙头若炸板，"
                            "这里会列出上板与炸板名单。")
             row += 1
         for block in top["blocks"]:
@@ -478,94 +628,31 @@ def write_sheet(wb, date_dash, data):
                 row += 1
         row += 1
 
-    _section(ws, row, "二、最近历史高标")
+    _section(ws, row, f"二、老龙（{len(data['dragons'])} 只）")
     row += 1
-    hist = data["hist"]
-    if not hist:
+    for blk in data["dragons"]:
+        row = _flip_block(ws, row, blk)
+        row += 1
+
+    _section(ws, row, "三、最近历史高标")
+    row += 1
+    if data["hist"]:
+        row = _flip_block(ws, row, data["hist"])
+    else:
         _note(ws, row, "最近 10 个交易日没有高于 1 板的可用样本（或数据源异常）。")
         row += 1
-    else:
-        _note(ws, row,
-              f"{hist['name']} {hist['code']}｜{hist['date'][:4]}-{hist['date'][4:6]}-"
-              f"{hist['date'][6:]} {hist['lb']} 板（最近 {HISTORY_DAYS} 个交易日最高连板）",
-              height=22)
-        ws.cell(row=row, column=1).font = Font(bold=True, size=10, color="FF172033")
-        row += 1
-        if not hist["has_series"]:
-            _note(ws, row, "今日无分时数据（停牌/数据源异常），无法定位翻红锚点。")
-            row += 1
-        elif not hist["anchor"]:
-            _note(ws, row, "今日全天未翻红（价格始终低于昨收），无锚点。")
-            row += 1
-        else:
-            parts = []
-            if hist["first_red"]:
-                parts.append(f"首次翻红 {hist['first_red']}")
-            parts.append(f"最后一次站上昨收 {hist['anchor']}（昨收 {hist['prev_close']:.2f}）")
-            if hist.get("close_pct") is not None:
-                parts.append(f"全天最低 {hist['low_pct']:+.1f}%、收盘 {hist['close_pct']:+.1f}%")
-            _note(ws, row, "今日" + "，".join(parts) + f"，以此后 {WINDOW} 分钟为窗口。")
-            row += 1
 
-            uniq_up = len({x[1] for x in hist["ups"]})
-            _section(ws, row, f"① 翻红后 {WINDOW} 分钟内上板"
-                              f"（{len(hist['ups'])} 次 / {uniq_up} 只）")
-            row += 1
-            _table_header(ws, row, ["时间", "股票", "板位", "动作", "距锚点(分)"])
-            row += 1
-            if not hist["ups"]:
-                _note(ws, row, "（无）")
-                row += 1
-            for t, name, lb, typ, delta in hist["ups"]:
-                fill = PatternFill("solid", fgColor="FFC00000" if typ == "封板" else "FF4472C4")
-                _data_row(ws, row, [t, name, f"{lb}板", typ, delta],
-                          fill=fill, font=Font(size=9, bold=True, color="FFFFFFFF"))
-                row += 1
-            row += 1
-
-            sur_in = [x for x in hist["surges"] if x[5] <= WINDOW]
-            sur_out = [x for x in hist["surges"] if x[5] > WINDOW]
-            _section(ws, row, f"② 骤拉≥{SURGE_PCT:.0f}% 且 {WINDOW} 分钟内上板（{len(sur_in)} 只）")
-            row += 1
-            _table_header(ws, row, ["骤拉时间", "股票", "板位", "涨幅 / 上板时间", "上板距锚点(分)"])
-            row += 1
-            if not sur_in:
-                _note(ws, row, "（无）")
-                row += 1
-            for t, name, lb, gain, seal, seal_delta in sur_in:
-                _data_row(ws, row, [t, name, f"{lb}板", f"+{gain:.1f}% → 上板 {seal}", seal_delta],
-                          fill=PatternFill("solid", fgColor="FFFFF2CC"))
-                row += 1
-            if sur_out:
-                _note(ws, row, "窗口外才上板（备查）：" + "、".join(
-                    f"{x[1]}（+{x[5]} 分，{x[4]}）" for x in sur_out))
-                row += 1
-            row += 1
-
-            grn_in = [x for x in hist["greens"] if x[4] <= WINDOW]
-            grn_out = [x for x in hist["greens"] if x[4] > WINDOW]
-            _section(ws, row, f"③ 由红转绿且 {WINDOW} 分钟内炸板（{len(grn_in)} 只）")
-            row += 1
-            _table_header(ws, row, ["转绿时间", "股票", "板位", "炸板时间", "炸板距锚点(分)"])
-            row += 1
-            if not grn_in:
-                _note(ws, row, "（无）")
-                row += 1
-            for t, name, lb, brk, brk_delta in grn_in:
-                _data_row(ws, row, [t, name, f"{lb}板", f"炸板 {brk}", brk_delta],
-                          fill=PatternFill("solid", fgColor="FFE2F0D9"))
-                row += 1
-            if grn_out:
-                _note(ws, row, "窗口外才炸板（备查）：" + "、".join(
-                    f"{x[1]}（+{x[4]} 分，{x[3]}）" for x in grn_out))
-                row += 1
     return {
         "top": "、".join(t["name"] for t in tops),
         "ups": sum(len(b["ups"]) for t in tops for b in t["blocks"]),
         "downs": sum(len(b["downs"]) for t in tops for b in t["blocks"]),
-        "hist": hist["name"] if hist else "",
-        "anchor": hist["anchor"] if hist else None,
-        "hist_ups": len(hist["ups"]) if hist else 0,
-        "surges": len([x for x in hist["surges"] if x[5] <= WINDOW]) if hist else 0,
-        "greens": len([x for x in hist["greens"] if x[4] <= WINDOW]) if hist else 0,
+        "dragons": "、".join(b["name"] for b in data["dragons"]),
+        "dragon_hits": sum(len([x for x in b["surges"] if x[5] <= WINDOW])
+                           + len([x for x in b["greens"] if x[4] <= WINDOW])
+                           + len(b["ups"]) for b in data["dragons"]),
+        "hist": data["hist"]["name"] if data["hist"] else "",
+        "anchor": data["hist"]["anchor"] if data["hist"] else None,
+        "surges": len([x for x in data["hist"]["surges"] if x[5] <= WINDOW]) if data["hist"] else 0,
+        "greens": len([x for x in data["hist"]["greens"] if x[4] <= WINDOW]) if data["hist"] else 0,
+        "hist_ups": len(data["hist"]["ups"]) if data["hist"] else 0,
     }
