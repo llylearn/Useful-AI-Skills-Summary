@@ -9,6 +9,10 @@ import subprocess
 import sys
 
 
+# Hermes 侧技能：脚本要落到 ~/.hermes，不随 DSH 的 ~/.dsh/skills 一起安装
+SKIP_INSTALL = {"zt-timeline-excel"}
+
+
 def parse_args():
     default_target = os.environ.get("DSH_SKILLS_DIR", str(Path.home() / ".dsh" / "skills"))
     parser = argparse.ArgumentParser(description="安装汇总包中的全部技能；同名技能默认跳过。")
@@ -22,7 +26,8 @@ def parse_args():
 def discover_skills(root):
     skills = []
     for source in sorted(root.iterdir(), key=lambda p: p.name):
-        if source.is_dir() and not source.name.startswith(".") and (source / "SKILL.md").is_file():
+        if source.is_dir() and not source.name.startswith(".") \
+                and source.name not in SKIP_INSTALL and (source / "SKILL.md").is_file():
             skills.append(source)
     if not skills:
         raise RuntimeError("未发现 <技能目录>/SKILL.md；请在汇总包根目录运行")
@@ -99,6 +104,7 @@ def main():
     print("\n完成：计划/已安装 {} 个，跳过 {} 个。".format(len(installed), len(skipped)))
     if skipped:
         print("跳过列表：" + ", ".join(skipped))
+    print("跳过 Hermes 侧技能（需手工放到 ~/.hermes）：" + ", ".join(sorted(SKIP_INSTALL)))
     print("下一步：重新扫描技能或新开 DSH 会话，用 /skills 检查。")
     print("桌面、Chrome 和交易日必须按目标机重新本地化。")
     return 0

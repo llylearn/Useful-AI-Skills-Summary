@@ -18,6 +18,7 @@ EXPECTED = {
     "letter-hint",
     "fupan-a-share",
     "xunlong-kanban",
+    "zt-timeline-excel",
 }
 REQUIRED = {
     "dsh-tui-guide": ["configuration.md", "user-guide.md"],
@@ -41,6 +42,11 @@ REQUIRED = {
     ],
     "fupan-a-share": ["使用说明.md"],
     "xunlong-kanban": ["pipeline/xunlong.py", "pipeline/requirements.txt"],
+    "zt-timeline-excel": [
+        "scripts/zt_timeline_excel.py", "scripts/zt_linkage.py",
+        "scripts/test_linkage.py", "scripts/parse_region_asserts.py",
+        "scripts/post_close_update.py",
+    ],
     "letter-hint": [
         "使用说明.md", "pipeline/letter_hint.py", "pipeline/check_letter_browser.py",
         "pipeline/requirements.txt", "examples/字母暗示_2026-12-02.html",

@@ -1,6 +1,6 @@
 # Useful AI Skills Summary
 
-整理日期：2026-11-11（2026-12-05 更新）。此包汇总当前使用的 **9 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
+整理日期：2026-11-11（2026-12-08 更新）。此包汇总当前使用的 **10 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
 
 ## 技能总览
 
@@ -15,6 +15,14 @@
 | `letter-hint` | “字母暗示”“名称暗示”，封至收盘股票按拼音首字母和两字母组合归类 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
 | `fupan-a-share` | **“复盘A股”**，串行生成封板时间线 Excel、字母暗示 HTML、梯队看板 HTML | 编排技能；依赖 `seal-timeline`、`letter-hint`、`tidui-kanban` |
 | `xunlong-kanban` | **“寻龙看板”**，主板非 ST、首板后横盘、自身 250 日低位，输出单文件 HTML | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json`；最新数据需网络 |
+| `zt-timeline-excel` | **“封板时间线”**，每日涨停/炸板/漏单分钟矩阵，第二个 sheet 为「最高板联动」 | Python 3.8+、openpyxl；实时数据需网络 |
+
+### 2026-12-08 更新
+
+- 新增 `zt-timeline-excel`（封板时间线）：Hermes 每日 cron 使用的三表版 Excel，新增第二张表「最高板联动」。
+- 联动表口径：今日最高板按「今日冲击板位」算（封住用 `lbc`，炸板股用昨日 `lbc+1`），所以最高板当天炸板仍是锚点；没炸板则留空块注明。历史高标取最近 10 个交易日连板最高且今日不在涨停池的股票，以「最后一次由绿转红」为翻红锚点。
+- 锚点后 2 分钟窗口：① 上板；② 骤拉 ≥3% 且上板；③ 由红转绿且炸板。窗口外的事件放灰色「备查」行。
+- 新增 `scripts/zt_linkage.py`（分析模块）、`scripts/test_linkage.py`（13 条断言）；`post_close_update.py` 的最高板汇总改为取首行真最高板。
 
 ### 2026-12-05 更新
 
@@ -46,10 +54,11 @@ Useful-AI-Skills-Summary/
 ├── lianban-duizhao/           # SKILL.md 内 name: tidui-kanban
 ├── letter-hint/
 ├── xunlong-kanban/           # SKILL.md 内 name: xunlong-kanban
+├── zt-timeline-excel/        # 每日封板时间线（Hermes cron 用三表版）
 └── fupan-a-share/
 ```
 
-每个技能根目录都应有 `SKILL.md` 和 `README.md`。A 股技能的脚本与数据位于各自 `pipeline/`；`fupan-a-share` 是编排入口，不复制子技能流水线。
+每个技能根目录都应有 `SKILL.md` 和 `README.md`。A 股技能的脚本与数据位于各自 `pipeline/`（`zt-timeline-excel` 沿用 Hermes 布局，脚本在 `scripts/`）；`fupan-a-share` 是编排入口，不复制子技能流水线。
 
 ## 迁移与安装
 
@@ -64,11 +73,12 @@ python install.py --with-deps --dry-run
 python install.py --with-deps
 ```
 
-若 Windows 安装了 `py` 启动器，也可用 `py -3 install.py --with-deps`。可用 `--target <目录>` 改安装位置。同名技能默认跳过；只有明确要合并覆盖时才加 `--force`，目标目录中的额外文件不会被删除。
+若 Windows 安装了 `py` 启动器，也可用 `py -3 install.py --with-deps`。可用 `--target <目录>` 改安装位置。同名技能默认跳过；只有明确要合并覆盖时才加 `--force`，目标目录中的额外文件不会被删除。 `install.py` 不会安装 Hermes 侧的 `zt-timeline-excel`（按第 6 步手工放置）。
 
 3. 重新扫描技能或新开 DSH 会话，用 `/skills` 确认。
 4. 在目标机重新创建依赖环境；不要复制原机 `.venv`。
 5. 使用“复盘A股”前，另行安装并验证 `seal-timeline`。
+6. `zt-timeline-excel` 是 Hermes 侧技能：把 `scripts/*.py` 放到 `~/.hermes/scripts/`，`SKILL.md` 放到 `~/.hermes/skills/research/zt-timeline-excel/`，两个断言脚本放到该技能目录的 `scripts/` 下。
 
 ## 必须重新本地化
 
@@ -77,6 +87,7 @@ python install.py --with-deps
 - **Chrome**：浏览器验收前安装 Chrome/Chromium，并将 `CHROME_BIN` 指向实际程序；不要默认添加 `--no-sandbox`。
 - **交易日**：`lianban-duizhao` 每日使用前更新 `fetch_kaipan.py` 的 `END/CUR_DATE`、`fetch_current.py` 的 `CUR_DATE`、`compare_section.py` 的 `CUR_DATE`。`END` 是前一交易日。
 - **dsh-tui 手册**：新版本软件以目标机自带手册为准，本包是 2026-11-11 的参考快照。
+- **Hermes 路径**：`zt-timeline-excel` 的输出根目录写死为 `~/Documents/A/大A/每日复盘`；`post_close_update.py` 还含 `127.0.0.1:8080` 情绪看板和 launchd plist 路径，迁移时一并改。
 
 ## 校验与安全恢复
 
@@ -86,6 +97,9 @@ python verify_package.py
 
 # 梯队看板算法回归测试（不产生报告）
 & "$HOME\.dsh\skills\.venv\Scripts\python.exe" -m unittest -v test_leader_cycles.py
+
+# 封板时间线联动口径断言（不联网）
+python3 zt-timeline-excel/scripts/test_linkage.py   # failures: 0
 
 # 有完整缓存时可运行 build.py、check.py、browser_check.py；
 # 运行前把 DESKTOP_DIR 指向临时验收目录，避免覆盖正式报告。
