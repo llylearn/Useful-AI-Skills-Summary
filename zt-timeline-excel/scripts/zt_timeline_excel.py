@@ -593,6 +593,7 @@ def main():
     code_info = {}  # code -> (名称, 行业, 连板数)  (区域 sheet 用, 不受排序影响)
     minute_rows = {}   # code -> 分时原始行(联动表用)
     prev_closes = {}   # code -> 昨收(联动表红绿判定的基准)
+    limit_prices = {}  # code -> 涨停价×1000(联动表反推跌停价用)
     # ZT_LIVE_DATE: 盘前/收盘后重跑上一交易日时，用它把该日当作「当天」走腾讯实时通道
     today = os.environ.get("ZT_LIVE_DATE") or datetime.date.today().strftime("%Y%m%d")
     use_history = (date != today)  # 历史日期: 腾讯分时不支持回看, 走新浪1分钟K线
@@ -614,6 +615,7 @@ def main():
         minute_rows[s["c"]] = hist or []
         prev_closes[s["c"]] = pc if pc else round(
             s["p"] / 1000.0 / (1 + (s.get("zdp") or 0.0) / 100.0), 2)
+        limit_prices[s["c"]] = s["p"]  # 封住股最新价即涨停价
         # 秒板秒炸: 分钟价捕捉不到炸板, 用 lbt(最后封板时间)补回封
         if s.get("zbc") and "回封" not in [t for _, t in events] and s.get("lbt"):
             events.append((fmt_hms(s["lbt"]), "回封"))
@@ -640,6 +642,7 @@ def main():
         minute_rows[s["c"]] = hist or []
         prev_closes[s["c"]] = pc if pc else round(
             s["p"] / 1000.0 / (1 + (s.get("zdp") or 0.0) / 100.0), 2)
+        limit_prices[s["c"]] = s.get("ztp") or s.get("p")  # 炸板池 ztp 才是涨停价
         # 秒板秒炸: 无炸板事件时, 在 fbt 后 1 分钟补近似炸板
         if s.get("zbc") and "炸板" not in [t for _, t in events]:
             events.append((add_minutes(fbt_min, 1), "炸板"))
@@ -759,7 +762,7 @@ def main():
     # ---- Sheet2: 龙头联动 (龙头炸板后 / 老龙与历史高标翻红后的 2 分钟) ----
     moment_series = {c: zt_linkage.parse_series(r) for c, r in minute_rows.items()}
     link = zt_linkage.collect(date, records, moment_series, prev_closes,
-                              is_today=not use_history)
+                              is_today=not use_history, limit_prices=limit_prices)
     link_stat = zt_linkage.write_sheet(wb, date_dash, link)
 
     # ---- Sheet3: 分时背离(资金卡位) ----
@@ -904,6 +907,7 @@ def main():
     wb.save(out)
     print(f"已生成 {out}  ({len(records)} 只股票, {len(time_cols)} 个时间列, 分时背离 {len(div_rows)} 分钟, 区域 {len(regions)} 只有效)")
     print(f"龙头联动: 今日龙头 {link_stat['top']} 炸板后上板 {link_stat['ups']}/炸板 {link_stat['downs']}; "
+          f"翻绿/跌停后炸板 {link_stat.get('crash_downs', 0)}/骤跌 {link_stat.get('crash_drops', 0)}; "
           f"老龙 {link_stat['dragons']} 窗口内命中 {link_stat['dragon_hits']}; "
           f"历史高标 {link_stat['hist']} 翻红 {link_stat['anchor']} → 上板 {link_stat['hist_ups']}/"
           f"骤拉 {link_stat['surges']}/转绿炸板 {link_stat['greens']}")

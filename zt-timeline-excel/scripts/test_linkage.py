@@ -65,6 +65,33 @@ check("pick_history 同高取最近日期", pick2 and pick2["code"] == "000001" 
 pick3 = L.pick_history(pools, {"000004", "000003"})
 check("pick_history 排除今日涨停股", pick3 and pick3["code"] == "000001")
 
+# 6 骤跌: 2 分钟跌幅 <=-3% 才算
+rows4 = ["0948 10.00 1 1", "0949 10.00 1 1", "0950 9.69 1 1", "0951 9.69 1 1"]
+drop = L.drop_after(L.parse_series(rows4), "09:49")
+check("drop_after 捕捉 2 分钟 <=-3%",
+      drop is not None and drop[0] == "09:49" and drop[1] <= -3.0)
+check("drop_after 不足 -3% 返回 None",
+      L.drop_after(L.parse_series(rows3), "09:49") is None)
+
+# 7 涨停幅度档反推（用于跌停价）
+check("limit_pct_grid 主板 10%", abs(L.limit_pct_grid(11000, 10.0) - 0.10) < 1e-9)
+check("limit_pct_grid 创业/科创 20%", abs(L.limit_pct_grid(12000, 10.0) - 0.20) < 1e-9)
+check("limit_pct_grid ST 5%", abs(L.limit_pct_grid(10500, 10.0) - 0.05) < 1e-9)
+check("limit_pct_grid 缺昨收返回 None", L.limit_pct_grid(11000, None) is None)
+
+# 8 跌停锚点: 分钟末首次到跌停价
+ser_ld = [("09:30", 10.0), ("09:31", 9.20), ("09:32", 9.00), ("09:33", 9.00)]
+check("first_limit_down 取首次到跌停价的分钟",
+      L.first_limit_down(ser_ld, 9.0) == "09:32")
+check("first_limit_down 未到跌停价返回 None",
+      L.first_limit_down(ser_ld, 8.5) is None)
+
+# 9 翻绿锚点取「最后一次由红转绿」
+ser_flip = [("09:30", 10.10), ("09:31", 9.95), ("09:32", 10.05), ("09:33", 9.98)]
+greens9 = L.green_crossings(ser_flip, 10.0)
+check("green_crossings 多次翻绿全部记录", greens9 == ["09:31", "09:33"])
+check("翻绿锚点取最后一次", (greens9[-1] if greens9 else None) == "09:33")
+
 print()
 print("failures:", len(fails))
 sys.exit(1 if fails else 0)

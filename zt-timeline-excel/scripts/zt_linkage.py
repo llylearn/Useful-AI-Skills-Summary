@@ -10,6 +10,9 @@
   取其今日「翻红」分钟作锚点 = 最后一次由绿转红（首次翻红时间另行注明）
 - 骤然拉升：锚点后 2 分钟内，连续 1~2 分钟涨幅≥3%，且该股当日随后上板
 - 由红转绿：锚点后 2 分钟内价格跌破昨收，且该股随后炸板
+- 龙头翻绿/跌停（2026-12-09 新增）：今日龙头「最后一次由红转绿」或
+  「分钟末首次到跌停价」（跌停价由昨收与涨停价反推幅度档计算）后 2 分钟内，
+  统计谁炸板、谁骤跌≥3%（标注随后是否炸板）
 """
 import datetime
 import gzip
@@ -206,6 +209,49 @@ def surge_after(series, anchor):
     return None
 
 
+def drop_after(series, anchor):
+    """锚点后 2 分钟内最快的连续 1~2 分钟跌幅，<=-3% 才返回
+    返回 (起始分钟, 跌幅%, 结束分钟) 或 None"""
+    a = TRADE_INDEX.get(anchor)
+    if a is None or len(series) < 2:
+        return None
+    pmap = dict(series)
+    worst = None
+    for start in range(a, min(a + WINDOW, len(TRADE_MINUTES) - 1) + 1):
+        for span in (1, 2):
+            end = start + span
+            if end >= len(TRADE_MINUTES):
+                continue
+            t0, t1 = TRADE_MINUTES[start], TRADE_MINUTES[end]
+            p0, p1 = pmap.get(t0), pmap.get(t1)
+            if not p0 or not p1:
+                continue
+            gain = (p1 - p0) / p0 * 100.0
+            if worst is None or gain < worst[1]:
+                worst = (t0, gain, t1)
+    if worst and worst[1] <= -SURGE_PCT:
+        return worst
+    return None
+
+
+def limit_pct_grid(limit_raw, prev_close):
+    """由涨停价（×1000）与昨收反推涨停幅度档：5/10/20/30%，用于推跌停价"""
+    if not limit_raw or not prev_close:
+        return None
+    ratio = limit_raw / 1000.0 / prev_close - 1.0
+    return min((0.05, 0.10, 0.20, 0.30), key=lambda g: abs(g - ratio))
+
+
+def first_limit_down(series, limit_down_price):
+    """首次分钟末价格等于跌停价的分钟，无则 None"""
+    if limit_down_price is None:
+        return None
+    for stamp, price in series:
+        if abs(price - limit_down_price) < 1e-6:
+            return stamp
+    return None
+
+
 # ---------------------------------------------------------------- 历史高标
 POOL_CACHE = os.path.expanduser("~/.hermes/scripts/.zt_pool_cache.json")
 _POOL_FIELDS = ("c", "n", "lbc")
@@ -289,10 +335,12 @@ OLD_DRAGONS = [
 ]
 
 
-def collect(date_str, records, series, prev_closes, is_today=True, window=WINDOW):
+def collect(date_str, records, series, prev_closes, is_today=True, window=WINDOW,
+            limit_prices=None):
     """records: [(code, name, hybk, result, events, lbc), ...]
     今日龙头按「今日冲击板位」算: 封住的用 lbc; 炸板的用 昨日连板+1,
-    这样龙头当天炸板收绿时它仍是锚点, 不会被次高板顶掉。"""
+    这样龙头当天炸板收绿时它仍是锚点, 不会被次高板顶掉。
+    limit_prices: {code: 涨停价×1000}，用于反推跌停价档位、定位龙头跌停锚点。"""
     global WINDOW
     WINDOW = window
     info = {}
@@ -337,10 +385,16 @@ def collect(date_str, records, series, prev_closes, is_today=True, window=WINDOW
             ups.sort(key=lambda x: (TRADE_INDEX[x[0]], x[1]))
             downs.sort(key=lambda x: (TRADE_INDEX[x[0]], x[1]))
             blocks.append({"time": brk, "ups": ups, "downs": downs})
+        s_self = series.get(code) or []
+        prev_self = prev_closes.get(code)
+        flip = _crash_block("flip", code, s_self, prev_self, info, series)
+        limit_down = _crash_block("ld", code, s_self, prev_self, info, series,
+                                  limit_raw=(limit_prices or {}).get(code))
         tops.append({"code": code, "name": i["name"], "hybk": i["hybk"],
                      "lbc": i["lbc"], "height": i["height"], "yest": i["yest"],
                      "result": i["result"], "events": i["events"],
-                     "breaks": breaks, "blocks": blocks})
+                     "breaks": breaks, "blocks": blocks,
+                     "flip": flip, "limit_down": limit_down})
     tops.sort(key=lambda x: (-x["height"], -x["lbc"], x["name"]))
 
     # 二、老龙（用户指定名单；与历史高标一样按「翻红」找锚点）
@@ -429,6 +483,55 @@ def _flip_analysis(code, name, label, info, series, prev_closes, is_today, date_
     return blk
 
 
+def _crash_block(kind, leader_code, leader_series, leader_prev, info, series,
+                 limit_raw=None):
+    """龙头「翻绿 / 跌停」锚点联动。
+    flip：最后一次由红转绿（跌破昨收）为锚点，首次翻绿另注；
+    ld：分钟末首次到达跌停价（昨收 × (1-幅度档)，幅度档由涨停价反推）为锚点。
+    锚点后 2 分钟窗口内统计：谁炸板、谁骤跌>=3%（标注随后是否炸板）。"""
+    blk = {"anchor": None, "first": None, "limit_price": None,
+           "no_prev": not leader_prev,
+           "has_series": bool(leader_series), "downs": [], "drops": []}
+    if not leader_series or not leader_prev:
+        return blk
+    if kind == "flip":
+        crosses = green_crossings(leader_series, leader_prev)
+        if not crosses:
+            return blk
+        blk["anchor"] = crosses[-1]
+        blk["first"] = crosses[0]
+    else:
+        pct = limit_pct_grid(limit_raw, leader_prev)
+        if pct is None:
+            blk["no_prev"] = True
+            return blk
+        price = round(leader_prev * (1.0 - pct), 2)
+        blk["limit_price"] = price
+        anchor = first_limit_down(leader_series, price)
+        if not anchor:
+            return blk
+        blk["anchor"] = anchor
+    anchor = blk["anchor"]
+    a = TRADE_INDEX[anchor]
+    for c2, i2 in info.items():
+        if c2 == leader_code:
+            continue
+        for t, typ in i2["events"]:
+            if typ == "炸板" and _in_window(anchor, t):
+                blk["downs"].append((t, i2["name"], i2["height"],
+                                     TRADE_INDEX[t] - a))
+        drop = drop_after(series.get(c2) or [], anchor)
+        if drop:
+            after = [e for e in _event_minutes(i2["events"], ("炸板",))
+                     if e[0] >= TRADE_INDEX[drop[2]]]
+            brk = min(after, key=lambda e: e[0])[1] if after else None
+            blk["drops"].append((drop[0], i2["name"], i2["height"], drop[1],
+                                 brk, TRADE_INDEX[drop[0]] - a))
+    blk["downs"].sort(key=lambda x: (TRADE_INDEX[x[0]], x[1]))
+    blk["drops"].sort(key=lambda x: (TRADE_INDEX[x[0]], x[1]))
+    return blk
+
+
 # ---------------------------------------------------------------- 写 sheet
 THIN = Side(style="thin", color="FFD9D9D9")
 BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
@@ -497,7 +600,8 @@ def _flip_block(ws, row, blk):
         _note(ws, row, head + "｜今日无分时数据（停牌/数据源异常），无法定位翻红锚点。")
         return row + 1
     if not blk["anchor"]:
-        _note(ws, row, head + f"｜今日全天未翻红（收盘 {blk['close_pct']:+.1f}%），无锚点。")
+        pct = f"（收盘 {blk['close_pct']:+.1f}%）" if blk["close_pct"] is not None else ""
+        _note(ws, row, head + f"｜今日全天未翻红{pct}，无锚点。")
         return row + 1
 
     first = f"首次翻红 {blk['first_red']}，" if blk["first_red"] else ""
@@ -626,6 +730,52 @@ def write_sheet(wb, date_dash, data):
                           fill=PatternFill("solid", fgColor="FF2E7D32"),
                           font=Font(size=9, bold=True, color="FFFFFFFF"))
                 row += 1
+        for label, blk in (("翻绿", top.get("flip") or {}),
+                           ("跌停", top.get("limit_down") or {})):
+            anchor = blk.get("anchor")
+            if not anchor:
+                if blk.get("no_prev"):
+                    note = f"{label}：缺昨收或涨停价，无法判定锚点。"
+                elif not blk.get("has_series"):
+                    note = f"{label}：今日无分时数据，无法判定锚点。"
+                elif label == "翻绿":
+                    note = "翻绿：全天未翻绿（未跌破昨收），无「翻绿后 2 分钟」联动。"
+                else:
+                    note = "跌停：全天分钟末未到跌停价，无「跌停后 2 分钟」联动。"
+                _note(ws, row, note)
+                row += 1
+                continue
+            extra = ""
+            if label == "翻绿" and blk.get("first") and blk["first"] != anchor:
+                extra = f"（首次翻绿 {blk['first']}）"
+            if label == "跌停" and blk.get("limit_price"):
+                extra = f"（跌停价 {blk['limit_price']}）"
+            uniq = len({x[1] for x in blk["downs"]})
+            _note(ws, row, f"{label} {anchor}{extra} 后 {WINDOW} 分钟："
+                           f"炸板 {len(blk['downs'])} 次（{uniq} 只）、"
+                           f"骤跌≥{SURGE_PCT:.0f}% {len(blk['drops'])} 只")
+            row += 1
+            _table_header(ws, row, ["时间", "股票", "板位", "动作", "距锚点(分)"])
+            row += 1
+            merged = [(TRADE_INDEX[t], t, n, lb, "炸板", d, "down")
+                      for t, n, lb, d in blk["downs"]]
+            for t, n, lb, drop, brk, d in blk["drops"]:
+                desc = (f"骤跌 {drop:.1f}% → 炸板 {brk}" if brk
+                        else f"骤跌 {drop:.1f}%（随后未炸板）")
+                merged.append((TRADE_INDEX[t], t, n, lb, desc, d, "drop"))
+            merged.sort(key=lambda x: (x[0], x[2]))
+            if not merged:
+                _note(ws, row, "（窗口内无炸板、无骤跌≥3%）")
+                row += 1
+            for _, t, n, lb, desc, d, kind2 in merged:
+                if kind2 == "down":
+                    fill = PatternFill("solid", fgColor="FF2E7D32")
+                    font = Font(size=9, bold=True, color="FFFFFFFF")
+                else:
+                    fill = PatternFill("solid", fgColor="FFE2F0D9")
+                    font = Font(size=9, color="FF273444")
+                _data_row(ws, row, [t, n, f"{lb}板", desc, d], fill=fill, font=font)
+                row += 1
         row += 1
 
     _section(ws, row, f"二、老龙（{len(data['dragons'])} 只）")
@@ -646,6 +796,10 @@ def write_sheet(wb, date_dash, data):
         "top": "、".join(t["name"] for t in tops),
         "ups": sum(len(b["ups"]) for t in tops for b in t["blocks"]),
         "downs": sum(len(b["downs"]) for t in tops for b in t["blocks"]),
+        "crash_downs": sum(len(t["flip"]["downs"]) + len(t["limit_down"]["downs"])
+                           for t in tops),
+        "crash_drops": sum(len(t["flip"]["drops"]) + len(t["limit_down"]["drops"])
+                           for t in tops),
         "dragons": "、".join(b["name"] for b in data["dragons"]),
         "dragon_hits": sum(len([x for x in b["surges"] if x[5] <= WINDOW])
                            + len([x for x in b["greens"] if x[4] <= WINDOW])
