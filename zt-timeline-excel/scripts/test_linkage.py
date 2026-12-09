@@ -86,6 +86,13 @@ check("first_limit_down 取首次到跌停价的分钟",
 check("first_limit_down 未到跌停价返回 None",
       L.first_limit_down(ser_ld, 8.5) is None)
 
+# 8b 无涨停价时按代码板块规则兜底幅度档（老龙/历史高标不在池子里）
+check("limit_pct_by_code 主板 10%", abs(L.limit_pct_by_code("002242", "九阳股份") - 0.10) < 1e-9)
+check("limit_pct_by_code 创业板 20%", abs(L.limit_pct_by_code("300892", "某股") - 0.20) < 1e-9)
+check("limit_pct_by_code 科创板 20%", abs(L.limit_pct_by_code("688981", "某股") - 0.20) < 1e-9)
+check("limit_pct_by_code 北交所 30%", abs(L.limit_pct_by_code("830799", "某股") - 0.30) < 1e-9)
+check("limit_pct_by_code ST 5%", abs(L.limit_pct_by_code("600530", "ST某某") - 0.05) < 1e-9)
+
 # 9 翻绿锚点取「最后一次由红转绿」
 ser_flip = [("09:30", 10.10), ("09:31", 9.95), ("09:32", 10.05), ("09:33", 9.98)]
 greens9 = L.green_crossings(ser_flip, 10.0)
