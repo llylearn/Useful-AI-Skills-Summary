@@ -803,102 +803,72 @@ def main():
     ws2.column_dimensions["C"].width = 42
     ws2.freeze_panes = "A2"
 
-    # ---- Sheet3: 地域分布 (仅区域分布) ----
+    # ---- Sheet4: 地域分布 (2026-12-09 起省级矩阵: 顶行省份, 连板降序, 蓝色间隔行) ----
+    # 不再显示市/区级小地域(如广西南宁只保留广西); parse_region 仍返回 (省, 市), 这里只用省。
     ws3 = wb.create_sheet("地域分布")
-
-    def stock_counts(stocks):
-        """统计 (封板数, 炸板数): 连板数≥1 = 封住(涨停池), 连板=0 = 炸板池"""
-        fz = sum(1 for _, _, lbc in stocks if lbc >= 1)
-        zb = sum(1 for _, _, lbc in stocks if lbc == 0)
-        return fz, zb
-
-    # 连板梯队: 从最高板到 1 板, 最后炸板(0)
-    max_lbc = max((i[2] for v in code_info.values() for i in [v]), default=1)
+    prov_map = {}  # 省 -> [(名称, 行业, 连板数)]; lbc=0 为炸板(未回封)
+    for code, (name, hybk, lbc) in code_info.items():
+        prov = (regions.get(code) or ("", ""))[0] or "未知"
+        prov_map.setdefault(prov, []).append((name, hybk, lbc))
+    # 列序: 列内最高板降序、只数降序、省名
+    provs = sorted(prov_map, key=lambda p: (
+        -max(l for _, _, l in prov_map[p]), -len(prov_map[p]), p))
+    max_lbc = max((i[2] for i in code_info.values()), default=1)
     lbc_labels = [f"{n}板" for n in range(max_lbc, 1, -1)] + ["首板", "炸板"]
 
-    # ========== 上部: 区域分布 (纵=连板天数, 一级=省份, 二级=城市) ==========
-    prov_city = {}  # 省 -> 市 -> [(名称, 行业, 连板数)]
-    for code, (name, hybk, lbc) in code_info.items():
-        prov, city = regions.get(code, ("", ""))
-        if not prov:
-            prov, city = "未知", "未知"
-        if not city:
-            city = "其他"
-        prov_city.setdefault(prov, {}).setdefault(city, []).append((name, hybk, lbc))
-    provs = sorted(prov_city.keys())
-    city_order = []  # [(省, 市)]
-    for p in provs:
-        for c in sorted(prov_city[p].keys()):
-            city_order.append((p, c))
-    # 表头: 第1行省份(合并), 第2行城市, 第1列"连板"
-    hc = ws3.cell(row=1, column=1, value="连板天数")
-    hc.font = Font(bold=True, color="FFFFFFFF", size=10)
-    hc.fill = PatternFill("solid", fgColor="FF404040")
-    hc.alignment = center
-    hc.border = border
-    # 省份合并单元格 (左右相邻省份颜色不同: 四色循环交替)
-    PROV_FILLS = ["FF1F4E79", "FF7F6000", "FF375623", "FF7030A0"]  # 深蓝/棕/深绿/深紫
-    CITY_FILLS = ["FFDDEBF7", "FFFFF2CC", "FFE2EFDA", "FFE4DFEC"]  # 浅蓝/浅黄/浅绿/浅紫
-    col = 2
-    for pi, p in enumerate(provs):
-        ncity = len(prov_city[p])
-        start = col
-        end = col + ncity - 1
-        fz, zb = stock_counts([s for cty in prov_city[p].values() for s in cty])
-        c = ws3.cell(row=1, column=start, value=f"{p} (封{fz} 炸{zb})")
+    def level_items(stocks, lab):
+        if lab == "炸板":
+            return [(n, h) for n, h, l in stocks if l == 0]
+        if lab == "首板":
+            return [(n, h) for n, h, l in stocks if l == 1]
+        return [(n, h) for n, h, l in stocks if l == int(lab[:-1])]
+
+    head_fill = PatternFill("solid", fgColor="FF356B9A")
+    sep_fill = PatternFill("solid", fgColor="FF4472C4")
+    ncols = len(provs) + 1
+    for ci in range(1, ncols + 1):
+        c = ws3.cell(row=1, column=ci)
+        c.fill = head_fill
         c.font = Font(bold=True, color="FFFFFFFF", size=10)
-        c.fill = PatternFill("solid", fgColor=PROV_FILLS[pi % len(PROV_FILLS)])
         c.alignment = center
         c.border = border
-        if ncity > 1:
-            ws3.merge_cells(start_row=1, start_column=start, end_row=1, end_column=end)
-        col = end + 1
-    # 城市行 (左右相邻城市颜色不同: 全局四色循环交替)
-    col = 2
-    ci = 0
-    for p in provs:
-        for cty in sorted(prov_city[p].keys()):
-            fz, zb = stock_counts(prov_city[p][cty])
-            c = ws3.cell(row=2, column=col, value=f"{cty} (封{fz} 炸{zb})")
-            c.font = Font(bold=True, size=9, color="FF404040")
-            c.fill = PatternFill("solid", fgColor=CITY_FILLS[ci % len(CITY_FILLS)])
-            c.alignment = center
-            c.border = border
-            col += 1
-            ci += 1
-    ws3.cell(row=2, column=1, value="").fill = PatternFill("solid", fgColor="FF404040")
-    ws3.cell(row=2, column=1).border = border
-    # 数据行: 每行一个连板梯队, 每列一个城市
-    for ri, lab in enumerate(lbc_labels, 3):
-        lc = ws3.cell(row=ri, column=1, value=lab)
-        lc.font = Font(bold=True, size=10)
-        lc.alignment = center
-        lc.border = border
-        col = 2
-        for p in provs:
-            for cty in sorted(prov_city[p].keys()):
-                cell = ws3.cell(row=ri, column=col)
-                cell.border = border
-                cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-                stocks = prov_city[p][cty]
-                if lab == "炸板":
-                    items = [f"{n} {h}" for n, h, l in stocks if l == 0]
-                elif lab == "首板":
-                    items = [f"{n} {h}" for n, h, l in stocks if l == 1]
-                else:
-                    want = int(lab[:-1])
-                    items = [f"{n} {h}" for n, h, l in stocks if l == want]
-                if items:
-                    cell.value = "\n".join(items)
-                    cell.font = Font(size=9)
-                col += 1
+    ws3.cell(row=1, column=1, value="连板＼地域")
+    for ci, p in enumerate(provs, 2):
+        ws3.cell(row=1, column=ci, value=p)
     ws3.row_dimensions[1].height = 22
-    ws3.row_dimensions[2].height = 22
     ws3.column_dimensions["A"].width = 10
-    for ci in range(2, 2 + len(city_order)):
-        ws3.column_dimensions[ws3.cell(row=2, column=ci).column_letter].width = 20
-
-    ws3.freeze_panes = "B3"
+    for ci in range(2, ncols + 1):
+        ws3.column_dimensions[ws3.cell(row=1, column=ci).column_letter].width = 16
+    row = 2
+    for lab in lbc_labels:
+        if not any(level_items(v, lab) for v in prov_map.values()):
+            continue  # 无股票的板位层级整层跳过
+        # 蓝色间隔行(整行填充, A列标板位)
+        for ci in range(1, ncols + 1):
+            ws3.cell(row=row, column=ci).fill = sep_fill
+        c = ws3.cell(row=row, column=1, value=lab)
+        c.font = Font(bold=True, color="FFFFFFFF", size=10)
+        c.alignment = center
+        ws3.row_dimensions[row].height = 18
+        row += 1
+        max_lines, total = 1, 0
+        for ci, p in enumerate(provs, 2):
+            items = level_items(prov_map[p], lab)
+            total += len(items)
+            if not items:
+                continue
+            cell = ws3.cell(row=row, column=ci,
+                            value="\n".join(f"{n} {h}" for n, h in items))
+            cell.font = Font(size=9)
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            cell.border = border
+            max_lines = max(max_lines, len(items))
+        c = ws3.cell(row=row, column=1, value=f"{total}只")
+        c.font = Font(size=9, color="FF7A8795")
+        c.alignment = center
+        ws3.row_dimensions[row].height = max(20, 14 * max_lines + 6)
+        row += 1
+    ws3.freeze_panes = "B2"
 
     out_dir = "/Users/limou/Documents/A/大A/每日复盘/{}/{}月/{}".format(
         date_dash[0:4], int(date_dash[5:7]), int(date_dash[8:10]))
