@@ -1,6 +1,6 @@
 # Useful AI Skills Summary
 
-整理日期：2026-11-11（2026-12-08 更新）。此包汇总当前使用的 **10 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
+整理日期：2026-11-11（2026-12-10 更新）。此包汇总当前使用的 **10 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
 
 ## 技能总览
 
@@ -13,9 +13,16 @@
 | `history-combo-derive` | “历史组合”“首板历史组合”，生成首板历史同日组合报告 | Python 3.8+、requests、Markdown、chardet；最新数据需网络 |
 | `lianban-duizhao` | 技能 id 为 **`tidui-kanban`**；“梯队看板”“今日梯队”，只保留今日梯队，含老龙/指引/龙二及周期弹窗 | Python 3.8+、requests、websocket-client、chardet、openpyxl；最新数据需网络，验收需 Chrome |
 | `letter-hint` | “字母暗示”“名称暗示”，封至收盘股票按拼音首字母和两字母组合归类 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
-| `fupan-a-share` | **“复盘A股”**，串行生成封板时间线 Excel、字母暗示 HTML、梯队看板 HTML | 编排技能；依赖 `seal-timeline`、`letter-hint`、`tidui-kanban` |
+| `fupan-a-share` | **“复盘A股”**，串行生成封板时间线 Excel、字母暗示 HTML、梯队看板 HTML、寻龙看板 HTML、历史组合（组合看板）HTML | 编排技能；依赖 `seal-timeline`、`letter-hint`、`tidui-kanban`、`xunlong-kanban`、`history-combo-derive` |
 | `xunlong-kanban` | **“寻龙看板”**，主板非 ST、首板后横盘、自身 250 日低位，输出单文件 HTML | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json`；最新数据需网络 |
 | `zt-timeline-excel` | **“封板时间线”**，每日涨停/炸板/漏单分钟矩阵，第二个 sheet 为「龙头联动」（今日龙头 + 老龙 + 历史高标 + 龙头翻绿/跌停锚点） | Python 3.8+、openpyxl；实时数据需网络 |
+
+### 2026-12-10 更新
+
+- **「复盘A股」升级为五件套**：在封板时间线、字母暗示、梯队看板、寻龙看板之后，新增第 5 项 `history-combo-derive`（历史组合，即「组合看板」），产出 `历史组合_<日期>.html`，与其余四项使用同一目标交易日。
+- 执行顺序固定为 封板时间线 → 字母暗示 → 梯队看板 → 寻龙看板 → 历史组合。历史组合只依赖当日东财涨停池与同花顺历史、不依赖前四项缓存，且同花顺当日池傍晚才更新，所以排最后。
+- 历史组合的验收要求并入复盘入口：今日首板数 = 东财 `lbc==1` 只数、页面只有一张四列表（当前首板组合 / 历史共同首板日 / 同梯队历史龙头 / 龙头最高连板）、主组合 / 最近重演 / 反例 / 组合内标记齐全、1440 与 390 无横向溢出、无外部资源依赖。
+- `fupan-a-share` 的 `SKILL.md`、`README.md`、`使用说明.md` 三件全部同步；`history-combo-derive/SKILL.md` 增加「别名＝组合看板、被复盘A股编排为第 5 项」的交叉说明。
 
 ### 2026-12-09 更新
 
