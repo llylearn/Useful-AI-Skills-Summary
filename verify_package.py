@@ -26,9 +26,10 @@ REQUIRED = {
     "smart-sensing-youth-post": ["使用说明.md"],
     "weekly-report": ["使用说明.md"],
     "history-combo-derive": [
-        "使用说明.md", "pipeline/derive.py", "pipeline/report_html.py",
-        "pipeline/requirements.txt", "pipeline/data/day_20261111.json",
-        "pipeline/data/em_20261111.json",
+        "使用说明.md", "pipeline/derive_v2.py", "pipeline/derive.py",
+        "pipeline/report_html.py", "pipeline/requirements.txt",
+        "pipeline/data/day_20261111.json", "pipeline/data/em_20261111.json",
+        "examples/历史组合_2026-12-11.html",
     ],
     "lianban-duizhao": [
         "使用说明.md", "pipeline/fetch_kaipan.py", "pipeline/fetch_current.py",

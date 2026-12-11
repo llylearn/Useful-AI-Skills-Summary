@@ -1,6 +1,6 @@
 # Useful AI Skills Summary
 
-整理日期：2026-11-11（2026-12-10 更新）。此包汇总当前使用的 **10 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
+整理日期：2026-11-11（2026-12-11 更新）。此包汇总当前使用的 **10 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
 
 ## 技能总览
 
@@ -10,12 +10,22 @@
 | `explain-code` | “讲解代码”“逐句解释这个文件”，以前端转后端视角讲代码 | 无 |
 | `smart-sensing-youth-post` | “青年突击队推文”“智能感知项目宣传稿” | 无；事实不足时标【待补充】 |
 | `weekly-report` | 提供工作记录并要求“生成个人周报” | 无；仅明确要求时写 TXT |
-| `history-combo-derive` | “历史组合”“首板历史组合”，生成首板历史同日组合报告 | Python 3.8+、requests、Markdown、chardet；最新数据需网络 |
+| `history-combo-derive` | **“历史组合”“组合看板”**，以今日首/二/三板为锚点，找近两年同身位历史日与走出 ≥5 连板的龙 | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json` 与当日 `section_data.json` |
 | `lianban-duizhao` | 技能 id 为 **`tidui-kanban`**；“梯队看板”“今日梯队”，只保留今日梯队，含老龙/指引/龙二及周期弹窗 | Python 3.8+、requests、websocket-client、chardet、openpyxl；最新数据需网络，验收需 Chrome |
 | `letter-hint` | “字母暗示”“名称暗示”，封至收盘股票按拼音首字母和两字母组合归类 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
 | `fupan-a-share` | **“复盘A股”**，串行生成封板时间线 Excel、字母暗示 HTML、梯队看板 HTML、寻龙看板 HTML、历史组合（组合看板）HTML | 编排技能；依赖 `seal-timeline`、`letter-hint`、`tidui-kanban`、`xunlong-kanban`、`history-combo-derive` |
 | `xunlong-kanban` | **“寻龙看板”**，主板非 ST、首板后横盘、自身 250 日低位，输出单文件 HTML | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json`；最新数据需网络 |
 | `zt-timeline-excel` | **“封板时间线”**，每日涨停/炸板/漏单分钟矩阵，第二个 sheet 为「龙头联动」（今日龙头 + 老龙 + 历史高标 + 龙头翻绿/跌停锚点） | Python 3.8+、openpyxl；实时数据需网络 |
+
+### 2026-12-11 更新
+
+- **`history-combo-derive` 改为 v2 口径（重大变更，旧口径作废）**：锚点由「今日首板 ∩ 历史同日首板重合」改为**今日首板/二板/三板票各自的历史同身位日**；龙由「同日首板梯队 4 板+」改为**当天同身位（N 板）或低一个身位（N-1 板）中走出 ≥5 连板**的股票；历史源由同花顺（约一年）改为开盘啦 `kaipan_history.json`（2024-01-01 起）。
+- 产物结构：首/二/三板**三张表、每张三列**（今日锚点股 / 历史同身位日 / 走出 ≥5 连板的龙）。龙的连板天数直接写进 tag：`名称·同N板→最高连板`；锚点股自身开出的龙加金框「本股」。
+- 信息补充：锚点股格内含**封单比**（封单额/成交额，与梯队看板同源）与**今日领涨概念前二**；**所有个股**（锚点 + 历史龙）标注**所属地域**与今日领涨概念；龙若今日也在涨停池，tag 内追加红底「今日N板」标。
+- 版式：锚点股之间插入蓝色隔断行（`#4472C4`）；名称与地域同行左右分列（间隔 12px）；概念 chip 用 flex 间隔 6px；表头 `nowrap` 不换行；列宽 30% / 12% / 58%。精确数值见该技能 `SKILL.md`「样式规格」节——**改样式必须同步那张表**，其他设备据此可复现一致外观。
+- 新增样例 `history-combo-derive/examples/历史组合_2026-12-11.html` 供跨设备比对。
+- **输出位置按平台分流**：历史组合与寻龙看板一致——Windows 平铺 `~/Desktop/临时文件`（`DESKTOP_DIR` 可覆盖），macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`；`--out` 直接指定目录、`--root` 指定归档根。
+- `fupan-a-share` 第 5 项执行命令改为 `derive_v2.py`（不传 `--out`，按平台自动落位），依赖与验收同步；`verify_package.py` 的必需资产清单加入 `pipeline/derive_v2.py` 与样例 HTML。
 
 ### 2026-12-10 更新
 
