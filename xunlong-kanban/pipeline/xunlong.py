@@ -704,7 +704,7 @@ def table_row(r) -> str:
     quiet = bool(r.get("quiet"))
     cat = r.get("cat", "")
     return """
-<tr class="{qcls}" data-text="{text}">
+<tr class="{qcls}" data-code="{code_raw}" data-text="{text}">
   <td>{code}</td><td>{name}</td><td>{reason}</td><td>{bd}</td><td>{days}</td>
   <td>{post_box:.1f}%</td><td>{post_amp:.2f}%</td><td class="{ecls}">{post_end}</td>
   <td>{pct250:.0f}%</td><td class="down">{dd250}</td>
@@ -720,6 +720,7 @@ def table_row(r) -> str:
         qcls="q" if q else ("w" if quiet else ""),
         text=esc(r["code"] + " " + r["name"] + " " + (r["reason"] or "")),
         code=esc(r["code"]),
+        code_raw=esc(r["code"]),
         name=esc(r["name"]),
         reason=esc(r["reason"] or ""),
         bd=r["bd"],
@@ -816,6 +817,7 @@ table{border-collapse:collapse;width:100%;font-size:12px;min-width:1420px}
 th{position:sticky;top:0;z-index:2;background:#F8FAFC;color:#64748B;font-size:10.5px;font-weight:800;letter-spacing:.3px;text-align:right;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
 td{padding:7px 10px;border-bottom:1px solid #F1F4F8;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 th:nth-child(1),th:nth-child(2),th:nth-child(3),td:nth-child(1),td:nth-child(2),td:nth-child(3){text-align:left}
+tbody tr{cursor:pointer}
 tbody tr:hover{background:#F8FAFC}
 tbody tr.q{background:#FFFBEB}
 tbody tr.q:hover{background:#FEF3C7}
@@ -856,13 +858,18 @@ JS = r"""
   var mask=document.getElementById('mask'),dlg=document.getElementById('dlg');
   function closeDlg(){mask.classList.remove('on');document.body.style.overflow='';dlg.innerHTML='';}
   document.querySelectorAll('.card').forEach(function(c){
-    c.addEventListener('click',function(){
-      var t=document.getElementById('m-'+c.dataset.code);
-      if(!t)return;
-      dlg.innerHTML='';
-      dlg.appendChild(t.content.cloneNode(true));
-      mask.classList.add('on');document.body.style.overflow='hidden';
-    });
+    c.addEventListener('click',function(){openModal(c.dataset.code);});
+  });
+  function openModal(code){
+    var t=document.getElementById('m-'+code);
+    if(!t)return;
+    dlg.innerHTML='';
+    dlg.appendChild(t.content.cloneNode(true));
+    mask.classList.add('on');document.body.style.overflow='hidden';
+  }
+  document.getElementById('tbody').addEventListener('click',function(e){
+    var tr=e.target.closest('tr[data-code]');
+    if(tr)openModal(tr.dataset.code);
   });
   dlg.addEventListener('click',function(e){if(e.target.closest('.close'))closeDlg();});
   mask.addEventListener('click',function(e){if(e.target===mask)closeDlg();});
@@ -893,7 +900,7 @@ JS = r"""
 def build_html(meta, hard, cards, out_path: Path):
     n_cards = len(cards)
     cards_html = "\n".join(card_html(r) for r in cards)
-    modals = "\n".join(modal_html(r) for r in cards)
+    modals = "\n".join(modal_html(r) for r in hard)
     rows = "\n".join(table_row(r) for r in hard)
     counts = Counter(r["cat"] for r in cards)
 
@@ -978,7 +985,7 @@ def build_html(meta, hard, cards, out_path: Path):
     <button class="fbtn" data-f="strong">强势<span class="n">{n_strong}</span></button>
     <button class="fbtn" data-f="edge">贴线<span class="n">{n_edge}</span></button>
     <button class="fbtn" data-f="full">全量硬条件<span class="n">{n_hard}</span></button>
-    <div class="legend">{quiet_legend}<span><i style="background:#C2410C"></i>收盘线</span><span><i style="background:#94A3B8"></i>中位价</span><span>按距中位升序</span><span>点卡片看 K 线</span></div>
+    <div class="legend">{quiet_legend}<span><i style="background:#C2410C"></i>收盘线</span><span><i style="background:#94A3B8"></i>中位价</span><span>按距中位升序</span><span>点卡片或全量表行看详情</span></div>
   </div>
   <section class="grid" id="grid">{cards}</section>
   <section class="full" id="full">
@@ -1128,8 +1135,7 @@ def main():
     quiet_list = [r for r in hard if r.get("quiet")]
     for r in hard:
         r["quality"] = r in quality
-        if r["quality"] or r.get("quiet"):
-            r["cat"] = category(r)
+        r["cat"] = category(r)
 
     quality.sort(key=lambda r: (r["dmid"], -r["days"], r["code"]))
     quiet_list.sort(key=lambda r: (r["dmid"], -r["days"], r["code"]))
