@@ -15,6 +15,7 @@ EXPECTED = {
     "weekly-report",
     "history-combo-derive",
     "lianban-duizhao",
+    "seal-timeline",
     "letter-hint",
     "fupan-a-share",
     "xunlong-kanban",
@@ -40,7 +41,10 @@ REQUIRED = {
         "pipeline/README.md", "pipeline/requirements.txt", "pipeline/kaipan_history.json",
         "pipeline/current_pool.json", "pipeline/section_data.json",
         "examples/梯队看板_2026-12-04.html",
+        "pipeline/build_seal_excel.py", "pipeline/check_seal_excel.py",
+        "pipeline/seal_linkage.py", "pipeline/test_seal_linkage.py",
     ],
+    "seal-timeline": ["README.md", "SKILL.md"],
     "fupan-a-share": ["使用说明.md"],
     "xunlong-kanban": ["pipeline/xunlong.py", "pipeline/requirements.txt"],
     "zt-timeline-excel": [

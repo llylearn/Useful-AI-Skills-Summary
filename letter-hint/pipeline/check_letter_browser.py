@@ -89,15 +89,14 @@ def main():
 
         n_cols = ev(ws, "document.querySelectorAll('section.col').length")
         head_cols = ev(ws, "document.querySelector('.legend').textContent.match(/共\\s*(\\d+)\\s*列/)[1]")
-        n_items = ev(ws, "document.querySelectorAll('.it').length")
-        n_dead = ev(ws, "document.querySelectorAll('.it.dead').length")
-        n_sep = ev(ws, "document.querySelectorAll('.sep').length")
+        n_items = ev(ws, "new Set([...document.querySelectorAll('.it:not(.dead)')].map(e=>e.dataset.k)).size")
+        n_dead = ev(ws, "new Set([...document.querySelectorAll('.it.dead')].map(e=>e.dataset.k)).size")
         n_payload = ev(ws, "Object.keys(JSON.parse(document.getElementById('payload').textContent)).length")
+        hidden_dead = ev(ws, "[...document.querySelectorAll('.it.dead,.dead-group,.sep,.col.dead-only')].every(e=>getComputedStyle(e).display==='none')")
         assert int(head_cols) == n_cols, f"页头列数 {head_cols} != 实际 {n_cols}"
-        assert n_dead == 0, f"页面仍有未回封行 {n_dead} 个"
-        assert n_sep == 0, f"页面仍有绿条 {n_sep} 个"
-        assert n_items > 0 and n_payload > 0
-        print(f"列 {n_cols}(页头一致),条目 {n_items},payload {n_payload},未回封行 0,绿条 0 ✓")
+        assert n_dead > 0 and hidden_dead, f"炸板行应存在且默认隐藏：{n_dead}"
+        assert n_items > 0 and n_payload == n_items + n_dead
+        print(f"列 {n_cols}(页头一致),封板 {n_items},炸板隐藏 {n_dead},payload {n_payload} ✓")
 
         for w in (1440, 390):
             set_width(ws, w)
@@ -107,20 +106,27 @@ def main():
             assert over <= 0, f"{w}px 横向溢出 {over}px"
             print(f"{w}px 无横向溢出,栅格列 {cols} ✓")
 
+        toggle = ev(ws, "(()=>{const b=document.getElementById('dead-toggle');b.click();const shown={count:new Set([...document.querySelectorAll('.it.dead')].filter(e=>e.getClientRects().length).map(e=>e.dataset.k)).size,label:b.textContent,pressed:b.getAttribute('aria-pressed'),mobileOverflow:document.body.scrollWidth>window.innerWidth};b.click();shown.hiddenAgain=[...document.querySelectorAll('.it.dead')].every(e=>!e.getClientRects().length);shown.hiddenLabel=b.textContent;return shown})()")
+        assert toggle["count"] == n_dead and toggle["label"] == "隐藏炸板股" and toggle["pressed"] == "true", f"展示按钮状态错误: {toggle}"
+        assert toggle["mobileOverflow"] is False, f"390px 展示炸板股后横向溢出: {toggle}"
+        assert toggle["hiddenAgain"] and toggle["hiddenLabel"] == "展示炸板股", f"再次点击未收起: {toggle}"
+        print(f"炸板开关通过：展示 {n_dead} 只，再次点击隐藏 ✓")
+
         set_width(ws, 1440)
         time.sleep(0.3)
         opened = ev(ws, """(() => {
-          const el = document.querySelector('.it');
+          document.getElementById('dead-toggle').click();
+          const el = document.querySelector('.it.dead');
           const code = el.dataset.k;
           el.click();
           const mask = document.getElementById('mask');
           const dlg = document.getElementById('dlg');
           const data = JSON.parse(document.getElementById('payload').textContent)[code];
-          return {code, on: mask.classList.contains('on'),
+          return {code, closed: data.closed, on: mask.classList.contains('on'),
                   name: dlg.textContent.includes(data.name), text: dlg.textContent.slice(0, 80)};
         })()""")
         assert opened["on"], "弹窗未打开"
-        assert opened["name"], "弹窗未包含个股名称"
+        assert opened["name"] and opened["closed"] is False, "炸板弹窗未标记未回封"
         closed = ev(ws, """(() => { document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
           return document.getElementById('mask').classList.contains('on'); })()""")
         assert closed is False, "Esc 未关闭弹窗"

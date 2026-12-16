@@ -210,11 +210,10 @@ def load_stocks(date_compact, no_fetch=False):
             stocks = [{"code": s["code"], "name": s["name"], "board": s["board"],
                        "closed": bool(s["closed"])} for s in ev["stocks"]]
             all_n = len(stocks)
-            stocks = [s for s in stocks if s["closed"]]
             return (_enrich(stocks, meta),
-                    f"复用封板时间线缓存 {path.name}(共 {all_n} 只,取封至收盘 {len(stocks)} 只,"
-                    f"排除未回封 {all_n - len(stocks)} 只)",
-                    all_n - len(stocks))
+                    f"复用封板时间线缓存 {path.name}(封至收盘 {sum(s['closed'] for s in stocks)} 只,"
+                    f"未回封 {all_n - sum(s['closed'] for s in stocks)} 只)",
+                    all_n - sum(s["closed"] for s in stocks))
     if no_fetch:
         raise SystemExit("没有 events 缓存,且指定了 --no-fetch")
 
@@ -235,12 +234,12 @@ def load_stocks(date_compact, no_fetch=False):
             board = int(lb) + 1 if lb else 1
         stocks.append({"code": code, "name": item["n"], "board": board, "closed": closed})
     all_n = len(stocks)
-    stocks = [s for s in stocks if s["closed"]]
+    sealed_n = sum(s["closed"] for s in stocks)
     return (_enrich(stocks, meta),
             f"东财涨停池 {len(zt)} + 炸板池 {len(zb)}"
             f"(重叠 {len(set(x['c'] for x in zt) & set(x['c'] for x in zb))}),"
-            f"取封至收盘 {len(stocks)} 只,排除未回封 {all_n - len(stocks)} 只",
-            all_n - len(stocks))
+            f"封至收盘 {sealed_n} 只,未回封 {all_n - sealed_n} 只",
+            all_n - sealed_n)
 
 
 def _enrich(stocks, meta):
@@ -398,20 +397,18 @@ def load_concepts(date_compact, stocks, no_fetch=False):
             cached = json.loads(cache.read_text("utf-8"))
         except Exception:
             cached = {}
-    if cached.get("metric") == "gain" and cached.get("concepts"):
-        return cached["concepts"], "gain"
-
-    boards_by_code = cached.get("boards") or {}
-    if not boards_by_code:
-        if no_fetch:
-            return cached.get("concepts") or {}, cached.get("metric", "count")
-        print(f"领涨概念:F10 取 {len(stocks)} 只的所属概念板块")
-        for i, s in enumerate(stocks):
-            boards = concept_boards(s["code"])
+    boards_by_code = dict(cached.get("boards") or {})
+    missing_codes = [s["code"] for s in stocks if s["code"] not in boards_by_code]
+    if missing_codes and no_fetch:
+        return cached.get("concepts") or {}, cached.get("metric", "count")
+    if missing_codes:
+        print(f"领涨概念:F10 补取 {len(missing_codes)} 只的所属概念板块")
+        for i, code in enumerate(missing_codes, 1):
+            boards = concept_boards(code)
             if boards:
-                boards_by_code[s["code"]] = [[bc, name] for bc, name in boards]
-            if (i + 1) % 25 == 0:
-                print(f"  已取 {i+1}/{len(stocks)} 只,命中 {len(boards_by_code)}")
+                boards_by_code[code] = [[bc, name] for bc, name in boards]
+            if i % 25 == 0:
+                print(f"  已取 {i}/{len(missing_codes)} 只,命中 {len(boards_by_code)}")
             time.sleep(0.12)
 
     counts = Counter(bc for boards in boards_by_code.values() for bc, _ in boards)
@@ -427,8 +424,19 @@ def load_concepts(date_compact, stocks, no_fetch=False):
             rest = sorted(all_boards - set(gains))
             print(f"板块涨幅可用,补齐其余 {len(rest)} 个概念板块")
             gains.update(board_gains(rest))
-        elif cached.get("metric") != "gain":
-            print("  板块涨幅接口被限流,本次按「今日同概念涨停家数」排序")
+        else:
+            metric = "count"
+            gains = {}
+            print("  板块涨幅接口受限,本次按「今日同概念涨停家数」排序")
+
+    # 只要最终涨幅覆盖不全，就整页回退为家数排序；不混用部分涨幅和家数。
+    if metric == "gain" and len(gains) < len(all_boards):
+        n_gain = len(gains)
+        metric = "count"
+        gains = {}
+        print(f"  板块涨幅仅覆盖 {n_gain}/{len(all_boards)},整页改按涨停家数排序")
+    if metric == "count":
+        gains = {}
 
     concepts = {}
     for code, boards in boards_by_code.items():
@@ -436,8 +444,8 @@ def load_concepts(date_compact, stocks, no_fetch=False):
             ranked = sorted(boards, key=lambda x: (-gains.get(x[0], -999), -counts.get(x[0], 0)))
         else:
             ranked = sorted(boards, key=lambda x: (-counts.get(x[0], 0), x[1]))
-        concepts[code] = [[name, round(gains[bc], 2) if bc in gains else None, counts.get(bc, 0)]
-                          for bc, name in ranked[:2]]
+        concepts[code] = [[name, round(gains[bc], 2) if metric == "gain" and bc in gains else None,
+                           counts.get(bc, 0)] for bc, name in ranked[:2]]
     if not concepts and cached.get("concepts"):
         concepts = cached["concepts"]
 
@@ -491,6 +499,20 @@ h1 span{font-size:14px;font-weight:500;color:#6B7280;margin-left:8px}
 .it .l2{display:flex;justify-content:space-between;align-items:baseline;gap:4px}
 .it .rg2{font-size:9.5px;color:#9AA6B6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .it .rt{font-size:10px;font-weight:700;color:#C2410C;font-variant-numeric:tabular-nums;white-space:nowrap}
+.head-row{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.head-row h1{margin:0}
+.dead-toggle{flex:none;border:1px solid #CBD5E1;background:#fff;color:#334155;border-radius:8px;
+  padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.dead-toggle:hover{background:#F1F5F9;border-color:#94A3B8}
+.dead-toggle[aria-pressed="true"]{background:#DC2626;border-color:#DC2626;color:#fff}
+.it.dead{display:none}
+.dead-group{display:none}
+body.show-dead .dead-group{display:block}
+body.show-dead .it.dead{display:flex}
+.sep{display:none}
+body.show-dead .sep{display:block}
+.col.dead-only{display:none}
+body.show-dead .col.dead-only{display:block}
 .it.dead .nm{color:#9AA6B6;font-weight:600}
 .it.dead .rt{color:#B6BFCC}
 .sep{height:6px;background:#92D050;margin:4px 0 0}
@@ -527,7 +549,7 @@ footer{padding:4px 26px 40px;font-size:11px;color:#93A3B8;line-height:1.8}
 .chip.none2{background:#F4F7FB;color:#475569;border-color:#DFE7F1;font-weight:700}
 .chip.none2 i{color:#8494A8}
 @media(max-width:640px){
-  header{padding:18px 14px 10px}.board{padding:6px 12px 22px;gap:7px}
+  header{padding:18px 14px 10px}.head-row{align-items:center;gap:8px}.head-row h1{font-size:20px}.dead-toggle{padding:7px 9px;font-size:11px}.board{padding:6px 12px 22px;gap:7px}
   .dlg{padding:18px 16px 16px}.kv{grid-template-columns:1fr}
 }
 """
@@ -538,6 +560,12 @@ JS = """
   var data = JSON.parse(raw);
   var mask = document.getElementById('mask');
   var dlg = document.getElementById('dlg');
+  var deadToggle = document.getElementById('dead-toggle');
+  deadToggle.addEventListener('click', function(){
+    var shown = document.body.classList.toggle('show-dead');
+    deadToggle.setAttribute('aria-pressed', shown ? 'true' : 'false');
+    deadToggle.textContent = shown ? '隐藏炸板股' : '展示炸板股';
+  });
   function esc(s){ var d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
   function money(v){
     if(!v) return '—';
@@ -605,9 +633,10 @@ def build_column(ch, items):
     groups = {}
     for r in sealed:
         groups.setdefault(r["board"], []).append(r)
-    parts = [f'<section class="col" id="col-{ch}">',
+    col_class = "col dead-only" if dead and not sealed else "col"
+    parts = [f'<section class="{col_class}" id="col-{ch}">',
              f'<div class="letter">{ch}</div>',
-             f'<div class="cnt">{len(items)} 只</div>']
+             f'<div class="cnt">封板 {len(sealed)} · 炸板 {len(dead)}</div>']
     for board in sorted(groups, reverse=True):
         rows = sorted(groups[board], key=lambda r: (-(r["ratio"] or 0), r["name"]))
         label = "首板" if board == 1 else f"{board}板"
@@ -619,7 +648,7 @@ def build_column(ch, items):
     if dead and sealed:
         parts.append('<div class="sep"></div>')
     if dead:
-        parts.append(f'<div class="grp"><div class="glabel">未回封<em>{len(dead)}</em></div>')
+        parts.append(f'<div class="grp dead-group"><div class="glabel">未回封<em>{len(dead)}</em></div>')
         for r in sorted(dead, key=lambda r: (-r["board"], r["name"])):
             parts.append(_item_html(r))
         parts.append("</div>")
@@ -680,16 +709,17 @@ def build_html(date_iso, rows, concepts, metric, ts, excluded=0):
 </head>
 <body>
 <header>
-  <h1>字母暗示<span>{date_iso}（周{weekday}）</span></h1>
+  <div class="head-row"><h1>字母暗示<span>{date_iso}（周{weekday}）</span></h1>
+     <button id="dead-toggle" class="dead-toggle" type="button" aria-pressed="false">展示炸板股</button></div>
   <div class="sub">
-    封至收盘 <b>{len(rows)}</b> 只 · 已排除未回封 <b>{excluded}</b> 只 · 最高 <b>{max_board}</b> 板
+    封至收盘 <b>{sealed_n}</b> 只 · 炸板未回封 <b>{excluded}</b> 只（默认隐藏） · 最高 <b>{max_board}</b> 板
   </div>
-  <div class="sub">前段为单字母列（a–z，空列已省略）；后段为「任意两字母组合」列（<b>不区分先后</b>，如 吉大正元 jdzy → dj/dy/dz/jy/jz/yz），按覆盖只数从多到少；空列省略，**只命中一只股票的组合也省略**。列内先按连板天数分组（高板在上），组内按<b>封单比</b>（收盘封单额 ÷ 全天成交额）从大到小；点击个股看今日领涨概念。</div>
-  <div class="legend"><span>仅列封至收盘个股（未回封已排除）</span><span>组合按字母序命名（sc 与 cs 合并为一列）</span><span>封单比单位 %</span><span>共 {n_cols} 列（字母 {len(letter_cols)} · 组合 {len(pair_cols)}）</span></div>
+  <div class="sub">前段为单字母列（a–z，空列已省略）；后段为「任意两字母组合」列（<b>不区分先后</b>，如 吉大正元 jdzy → dj/dy/dz/jy/jz/yz），按覆盖只数从多到少；空列省略，**只命中一只股票的组合也省略**。列内先按连板天数分组（高板在上），组内按<b>封单比</b>（收盘封单额 ÷ 全天成交额）从大到小；点击个股看今日领涨概念。炸板股默认隐藏，可用右上角按钮展示或收起。</div>
+  <div class="legend"><span>默认显示封至收盘个股</span><span>炸板股按今日冲击板位分组</span><span>组合按字母序命名（sc 与 cs 合并为一列）</span><span>封单比单位 %</span><span>共 {n_cols} 列（字母 {len(letter_cols)} · 组合 {len(pair_cols)}）</span></div>
 </header>
 <main class="board">{columns}</main>
 <footer>
-  数据：东财涨停池封至收盘 {len(rows)} 只（已排除收盘未回封 {excluded} 只）、F10 所属概念板块（{concept_note}）、datacenter 省份。<br>
+  数据：东财涨停池封至收盘 {sealed_n} 只 + 炸板池未回封 {excluded} 只（默认隐藏）、F10 所属概念板块（{concept_note}）、datacenter 省份。<br>
   封单比 = 收盘封单额 ÷ 全天成交额 × 100，缺数据记 —。生成时间 {ts}。
 </footer>
 <div class="mask" id="mask"><div class="dlg" id="dlg" role="dialog" aria-modal="true"></div></div>

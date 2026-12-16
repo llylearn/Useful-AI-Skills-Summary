@@ -53,7 +53,7 @@ whenToUse: 用户说「复盘A股」「A股复盘」「复盘今日A股」或要
 
 ### 2. 字母暗示
 
-严格按 `letter-hint` 的流程，以同一日期运行 `letter_hint.py --date <yyyyMMdd>`，再运行 `check_letter_browser.py <yyyyMMdd>`。只保留封至收盘股票，单字母列与任意两字母组合列、排序、弹窗和单文件 HTML 形态均不变。
+严格按 `letter-hint` 的流程，以同一日期运行 `letter_hint.py --date <yyyyMMdd>`，再运行 `check_letter_browser.py <yyyyMMdd>`。封板股默认显示，炸板股进入字母与组合列、默认隐藏，右上角按钮切换显示；验收按钮切换、排序、弹窗和单文件 HTML。
 
 ### 3. 梯队看板
 

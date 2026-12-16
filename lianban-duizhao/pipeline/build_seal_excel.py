@@ -24,6 +24,8 @@ from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+import seal_linkage
+
 sys.stdout.reconfigure(encoding="utf-8")
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "seal_excel_data"
@@ -140,6 +142,11 @@ def prepare_stock(raw, date_iso, previous_date, previous_lbs):
     if zbc is None:
         raise RuntimeError(f"{code} {raw.get('n')} 缺炸板次数")
     market = int(raw.get("m") if raw.get("m") is not None else (1 if code.startswith(("5", "6", "9")) else 0))
+    # 昨收（龙头联动红绿判定基准）：东财现价 p 与涨跌幅 zdp 反推。
+    try:
+        prev_close = round(int(raw["p"]) / 1000.0 / (1 + float(raw.get("zdp")) / 100.0), 2)
+    except (TypeError, ValueError, ZeroDivisionError):
+        prev_close = None
     return {
         "code": code, "name": raw["n"], "market": market,
         "industry": raw.get("hybk") or "", "board": board,
@@ -149,7 +156,7 @@ def prepare_stock(raw, date_iso, previous_date, previous_lbs):
         "official_zbc": int(zbc), "limit_raw": int(raw.get("ztp") or raw.get("p")),
         "close_raw": raw.get("p"), "previous_lb": previous_lb,
         "previous_date": previous_date if not closed else None,
-        "zttj": raw.get("zttj") or {},
+        "zttj": raw.get("zttj") or {}, "prev_close": prev_close,
     }
 
 
@@ -530,7 +537,132 @@ def add_table_header(ws, row, headers):
         cell.border = Border(bottom=Side(style="thin", color="D9E2EC"))
 
 
-def create_workbook(records, date_iso, pool_counts, output_path):
+# ---- 地域分类（第三张表）：省级地域取数与解析 ----
+REGION_API = ("https://datacenter-web.eastmoney.com/api/data/v1/get"
+              "?reportName=RPT_F10_BASIC_ORGINFO"
+              "&columns=SECURITY_CODE,SECURITY_NAME_ABBR,PROVINCE,ADDRESS,REG_ADDRESS"
+              "&pageNumber=1&pageSize=50&sortTypes=-1&sortColumns=SECURITY_CODE"
+              "&source=HSF10&client=PC")
+PROVINCES = ("北京", "天津", "上海", "重庆", "河北", "山西", "内蒙古", "辽宁", "吉林",
+             "黑龙江", "江苏", "浙江", "安徽", "福建", "江西", "山东", "河南", "湖北",
+             "湖南", "广东", "广西", "海南", "四川", "贵州", "云南", "西藏", "陕西",
+             "甘肃", "青海", "宁夏", "新疆", "香港", "澳门", "台湾")
+
+
+def parse_province(address, fallback_prov):
+    """注册地址 → 省级地域（去掉市/区：广西南宁 → 广西）。
+    不信东财 PROVINCE 字段（注册地/办公地分离时不可靠，仅兜底）；
+    中段匹配必须带“省/市/自治区”后缀，防止“河南路”这类路名误判。"""
+    a = re.sub(r"^(中华人民共和国|中国)", "", address or "")
+    for name in PROVINCES:
+        if a.startswith(name):
+            return name
+    best = None
+    for name in PROVINCES:
+        for suffix in ("省", "市", "壮族自治区", "维吾尔自治区", "回族自治区",
+                       "自治区", "特别行政区"):
+            idx = a.find(name + suffix)
+            if idx >= 0 and (best is None or idx < best[0]):
+                best = (idx, name)
+    if best:
+        return best[1]
+    return (fallback_prov or "").strip() or "未知"
+
+
+def fetch_regions(codes):
+    """东财 datacenter F10 批量拉注册地址 → 省级地域，{code: 省}，每批约 40 只。"""
+    import urllib.parse
+    result = {}
+    for i in range(0, len(codes), 40):
+        chunk = codes[i:i + 40]
+        flt = urllib.parse.quote('(SECURITY_CODE in ("' + '","'.join(chunk) + '"))')
+        try:
+            data = request_json(REGION_API + "&filter=" + flt, {}).get("result") or {}
+            for row0 in data.get("data") or []:
+                code = row0.get("SECURITY_CODE", "")
+                addr = row0.get("REG_ADDRESS") or row0.get("ADDRESS") or ""
+                result[code] = parse_province(addr, row0.get("PROVINCE", ""))
+        except Exception as exc:
+            print(f"地域批次 {chunk[0]}~ 取数失败：{exc}", flush=True)
+        time.sleep(0.2)
+    return result
+
+
+def load_regions(codes, date_str):
+    """地域缓存优先、缺则补抓（静态数据，不受 --no-fetch 限制）。"""
+    path = DATA / f"regions_{date_str}.json"
+    cached = {}
+    if path.exists():
+        cached = json.loads(path.read_text("utf-8"))
+    missing = [c for c in codes if not cached.get(c)]
+    if missing:
+        cached.update(fetch_regions(missing))
+        DATA.mkdir(exist_ok=True)
+        path.write_text(json.dumps(cached, ensure_ascii=False, indent=2), "utf-8")
+    return {c: cached.get(c) or "未知" for c in codes}
+
+
+def write_region_sheet(wb, records):
+    """第三张表「地域分类」：顶行为省份列（按列内最高板降序、只数降序、省名），
+    行按连板天数从高到低，每层前一行蓝色填充作间隔；未回封股名后带 *。"""
+    ws = wb.create_sheet("地域分类", 2)
+    ws.sheet_view.showGridLines = False
+    by_prov = defaultdict(list)
+    for r in records:
+        by_prov[r.get("region") or "未知"].append(r)
+    provs = sorted(by_prov, key=lambda p: (-max(x["board"] for x in by_prov[p]),
+                                           -len(by_prov[p]), p))
+    max_board = max(r["board"] for r in records)
+    head_fill = PatternFill("solid", fgColor="356B9A")
+    sep_fill = PatternFill("solid", fgColor="4472C4")
+    thin = Side(style="thin", color="E7ECF1")
+    ncols = len(provs) + 1
+    ws.cell(1, 1, "连板＼地域")
+    for ci in range(1, ncols + 1):
+        cell = ws.cell(1, ci)
+        cell.fill = head_fill
+        cell.font = Font(color="FFFFFF", bold=True, size=10)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+    for ci, prov in enumerate(provs, 2):
+        ws.cell(1, ci, prov)
+    ws.row_dimensions[1].height = 22
+    ws.column_dimensions["A"].width = 10
+    for ci in range(2, ncols + 1):
+        ws.column_dimensions[get_column_letter(ci)].width = 13
+    row = 2
+    for board in range(max_board, 0, -1):
+        members_all = [x for x in records if x["board"] == board]
+        if not members_all:
+            continue
+        for ci in range(1, ncols + 1):
+            ws.cell(row, ci).fill = sep_fill
+        label = "首板" if board == 1 else f"{board}板"
+        cell = ws.cell(row, 1, label)
+        cell.font = Font(color="FFFFFF", bold=True, size=10)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        ws.row_dimensions[row].height = 18
+        row += 1
+        max_lines = 1
+        for ci, prov in enumerate(provs, 2):
+            names = sorted((x for x in by_prov[prov] if x["board"] == board),
+                           key=lambda x: (not x["closed"], x["code"]))
+            if not names:
+                continue
+            cell = ws.cell(row, ci, "\n".join(
+                x["name"] + ("" if x["closed"] else " *") for x in names))
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            cell.font = Font(size=9, color="273444")
+            cell.border = Border(bottom=thin)
+            max_lines = max(max_lines, len(names))
+        cell = ws.cell(row, 1, f"{len(members_all)}只")
+        cell.font = Font(size=9, color="7A8795")
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        ws.row_dimensions[row].height = max(20, 14 * max_lines + 6)
+        row += 1
+    ws.freeze_panes = "B2"
+
+
+def create_workbook(records, date_iso, pool_counts, output_path, linkage=None):
     wb = Workbook()
     ws = wb.active
     ws.title = "封板时间线"
@@ -552,7 +684,7 @@ def create_workbook(records, date_iso, pool_counts, output_path):
                   f"分时分钟末确认（腾讯优先，同花顺/东财兜底）")
     ws.cell(2, 1).font = Font(size=11, color="536175")
     ws.merge_cells(start_row=3, start_column=1, end_row=3, end_column=last_col)
-    ws.cell(3, 1, "上板/炸板按分时分钟末价格确认，分钟内瞬时触价不记；漏单仅在封板后的分钟产生。单元格只填动作，同分钟同类去重，有上板或炸板则不显示漏单。股票名后*=未回封；秒级时间、漏单手数及补记来源见“事件明细”。")
+    ws.cell(3, 1, "上板/炸板按分时分钟末价格确认，分钟内瞬时触价不记；漏单仅在封板后的分钟产生。单元格只填动作，同分钟同类去重，有上板或炸板则不显示漏单。股票名后*=未回封；秒级时间、漏单手数及补记来源见事件数据缓存 events_YYYYMMDD.json。")
     ws.cell(3, 1).font = Font(size=10, color="748095")
     add_table_header(ws, 4, ["股票名称", "代码", "收盘状态"] + minutes)
     ws.row_dimensions[4].height = 32
@@ -634,40 +766,13 @@ def create_workbook(records, date_iso, pool_counts, output_path):
     ws.print_title_rows = "1:4"
     ws.print_title_cols = "A:C"
 
-    detail = wb.create_sheet("事件明细")
-    detail_headers = ["股票名称", "代码", "触板高度", "收盘状态", "事件类型", "事件时间",
-                      "成交量(手)", "10分钟窗口", "来源/说明"]
-    add_table_header(detail, 1, detail_headers)
-    detail.freeze_panes = "A2"
-    for record in stock_order:
-        for event in record["events"]:
-            detail.append([record["name"], record["code"], record["board"], record["status"],
-                           event["type"], event["time"], event.get("volume"), event.get("window", ""),
-                           event["source"]])
-    detail.auto_filter.ref = f"A1:I{detail.max_row}"
-    for col, width in enumerate([18, 12, 12, 12, 12, 14, 16, 14, 28], 1):
-        detail.column_dimensions[get_column_letter(col)].width = width
-    detail.sheet_view.showGridLines = False
+    # 第二张表：龙头联动（今日龙头炸板后 / 老龙与历史高标翻红后的 2 分钟窗口）。
+    link_stat = None
+    if linkage is not None:
+        link_stat = seal_linkage.write_sheet(wb, date_iso, linkage)
 
-    check = wb.create_sheet("逐股校验")
-    check_headers = ["股票名称", "代码", "触板高度", "收盘状态", "昨日板数", "东财zbc",
-                     "分钟炸板数", "差值", "原始逐笔行数", "有效逐笔行数", "大漏单候选",
-                     "窗口去重后", "最终封板状态", "数据提示", "逐笔来源"]
-    add_table_header(check, 1, check_headers)
-    check.freeze_panes = "A2"
-    for record in stock_order:
-        stats = record["stats"]
-        check.append([record["name"], record["code"], record["board"], record["status"],
-                      record.get("previous_lb"), record["official_zbc"], stats["derived_zbc"],
-                      stats["zbc_delta"], stats["tick_rows"], stats["valid_ticks_after_fbt"],
-                      stats["leak_candidates"], stats["selected_leaks"],
-                      "封板" if stats["final_sealed"] else "未封",
-                      "一致" if stats["zbc_delta"] == 0 else "分时分钟末确认与东财zbc口径不同，不记录分钟内瞬时开回封",
-                      record.get("tick_source", "")])
-    check.auto_filter.ref = f"A1:O{check.max_row}"
-    for col, width in enumerate([18, 12, 12, 12, 12, 12, 14, 10, 16, 16, 14, 14, 14, 50, 16], 1):
-        check.column_dimensions[get_column_letter(col)].width = width
-    check.sheet_view.showGridLines = False
+    # 第三张表：地域分类（省份 × 连板天数矩阵）。
+    write_region_sheet(wb, records)
 
     notes = wb.create_sheet("口径说明")
     notes.column_dimensions["A"].width = 22
@@ -677,14 +782,16 @@ def create_workbook(records, date_iso, pool_counts, output_path):
         ("项目", "说明"),
         ("股票范围", f"东财 getTopicZTPool（封至收盘 {pool_counts['sealed']} 只）+ getTopicZBPool（未回封 {pool_counts['failed']} 只），按代码合并去重，共 {len(records)} 只。盘中触板但收盘未封住的股票已纳入。"),
         ("连板分区", "封至收盘股票采用东财 lbc。未回封股票按今日冲击板位：开盘啦前一交易日 lb+1；昨日未涨停则归入首板区。"),
-        ("上板/炸板", "采用分时分钟末价格确认：分钟末等于涨停价且上一分钟未封，记上板；分钟末低于涨停价且上一分钟封板，记炸板。腾讯分时优先，腾讯WAF/限流时用同花顺分时，仍失败用东财trends2；各股实际来源见“事件明细”来源列。分钟内瞬时触及涨停但分钟末回落，不记上板/炸板。09:25集合竞价封板保留东财fbt节点。"),
+        ("上板/炸板", "采用分时分钟末价格确认：分钟末等于涨停价且上一分钟未封，记上板；分钟末低于涨停价且上一分钟封板，记炸板。腾讯分时优先，腾讯WAF/限流时用同花顺分时，仍失败用东财trends2；各股实际来源见事件数据缓存 events_YYYYMMDD.json。分钟内瞬时触及涨停但分钟末回落，不记上板/炸板。09:25集合竞价封板保留东财fbt节点。"),
         ("分钟未确认触板", "炸板池中仅分钟内瞬时触价、没有任何分钟末涨停记录的股票仍保留个股行，但不生成上板/炸板动作，因此该行可能为空。"),
-        ("收盘状态补记", "未回封股票若分时分钟末仍为涨停状态，则在15:00按东财炸板池状态补记炸板；封至收盘股票若分钟数据末尾未封，则按东财涨停池状态补记上板。来源在事件明细中明确标注。"),
+        ("收盘状态补记", "未回封股票若分时分钟末仍为涨停状态，则在15:00按东财炸板池状态补记炸板；封至收盘股票若分钟数据末尾未封，则按东财涨停池状态补记上板。来源在事件数据缓存 events_YYYYMMDD.json 中明确标注。"),
         ("大漏单定义", "连续竞价期间，成交价等于涨停价、主动卖出方向（东财逐笔f55=2）、单条逐笔成交量严格大于10000手，且上一分时分钟已为涨停状态（上板所在分钟不产生漏单）。这里是一口价大卖单代理口径，不是交易所委托队列原始漏单。"),
         ("10分钟去重", "按自然时钟固定窗口（如09:30~09:39、09:40~09:49）分组，每只股每窗口仅保留成交量最大的一条；同量取最早。"),
         ("集合竞价", "上板时间保留09:25及15:00等官方节点；漏单只扫描09:30~11:30、13:00~14:56:59，避免把开盘/收盘集合竞价成交量误算为漏单。"),
-        ("时间线单元格", "横向采用分时图分钟结束标签：09:33:01~09:34:00归入09:34，整点秒数00不后移；09:25集合竞价单列。交叉单元格只填写“上板 / 炸板 / 漏单”动作，不写时间或手数，同分钟同类动作只显示一次；同分钟出现上板或炸板时隐藏漏单。秒级时间、漏单手数和来源另见“事件明细”。"),
-        ("逐笔粒度", "上板/炸板不使用约3秒聚合逐笔直接判定，而由分时分钟末价格确认；东财 details/get 或腾讯 detail/data 逐笔仅用于大漏单。分钟确认炸板数与东财zbc可能不同，差值在“逐股校验”列明。"),
+        ("时间线单元格", "横向采用分时图分钟结束标签：09:33:01~09:34:00归入09:34，整点秒数00不后移；09:25集合竞价单列。交叉单元格只填写“上板 / 炸板 / 漏单”动作，不写时间或手数，同分钟同类动作只显示一次；同分钟出现上板或炸板时隐藏漏单。秒级时间、漏单手数和来源另见事件数据缓存 events_YYYYMMDD.json。"),
+        ("逐笔粒度", "上板/炸板不使用约3秒聚合逐笔直接判定，而由分时分钟末价格确认；东财 details/get 或腾讯 detail/data 逐笔仅用于大漏单。分钟确认炸板数与东财zbc可能不同，差值在事件数据缓存 events_YYYYMMDD.json 的 stats 中列明。"),
+        ("龙头联动", "龙头联动第二张表。今日龙头按今日冲击板位取最高者（封住用东财lbc；未回封用昨日连板+1），其炸板后2分钟窗口（含锚点分钟）内统计谁上板、谁炸板；所有锚点股（今日龙头、老龙、历史高标）另设翻绿（最后一次由红转绿，跌破昨收）与跌停（分钟末首次到跌停价；跌停价=昨收×(1-幅度档)，幅度档优先由涨停价÷昨收反推，缺涨停价按代码板块规则：北交30%/创业科创20%/ST5%/其余10%）两类锚点，锚点后2分钟内统计谁炸板、谁骤跌≥3%（骤跌标注随后是否炸板），全天未翻绿/未到跌停价写注明行不出表。老龙（固定名单：九阳股份002242、东方海洋002086）与最近10个交易日连板最高且今日不在涨停池的历史高标，以「最后一次由绿转红」为翻红锚点，锚点后2分钟内统计上板、骤拉≥3%且随后上板、由红转绿且随后炸板三类联动，窗口外事件写入备查行不计数。上板按是否已炸过板区分首次封板/回封；红绿相对昨收判定。昨日涨停池缓存 seal_excel_data/zt_pool_cache.json，避免接口抖动把昨日池换成更早一天；锚点股分时缓存于 minutes_<date> 同格式文件。"),
+        ("地域分类", "第三张表。顶行为省份列（按列内最高板降序、只数降序、省名排列），行按连板天数从高到低、每层前一行蓝色填充作间隔；未回封股名后带 *。地域取东财 F10 注册地址 REG_ADDRESS 解析到省级（去掉市/区，如广西南宁→广西），不信 PROVINCE 字段（注册地/办公地分离时不可靠，仅兜底），仍失败记“未知”。地域缓存 seal_excel_data/regions_YYYYMMDD.json。"),
         ("生成时间", dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
     ]
     for r, values in enumerate(note_rows, 1):
@@ -703,6 +810,7 @@ def create_workbook(records, date_iso, pool_counts, output_path):
     wb.properties.creator = "OpenAI"
     output_path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(output_path)
+    return link_stat
 
 
 def main():
@@ -717,6 +825,7 @@ def main():
     pools, raw_stocks = load_pools(args.date, args.no_fetch)
     records = []
     missing = []
+    series_map = {}
     total = len(raw_stocks)
     print(f"触板股票 {total} 只（ZT {len(pools['zt'])}，ZB {len(pools['zb'])}，重叠 {len(pools['overlap'])}）", flush=True)
     for index, raw in enumerate(raw_stocks.values(), 1):
@@ -727,6 +836,7 @@ def main():
             record = extract_events(stock, rows, minute_rows)
             record["tick_source"] = source
             record["minute_source"] = stock.get("_minute_source", "tencent")
+            series_map[stock["code"]] = seal_linkage.rows_to_series(minute_rows)
             records.append(record)
             print(f"[{index}/{total}] {stock['code']} {stock['name']}｜{source}｜"
                   f"事件 {len(record['events'])}｜炸板 {record['stats']['derived_zbc']}/{stock['official_zbc']}｜"
@@ -740,15 +850,41 @@ def main():
         raise SystemExit(f"有 {len(missing)} 只股票缺逐笔或分时数据，暂不生成不完整Excel")
 
     records.sort(key=lambda x: (-x["board"], not x["closed"], x["code"]))
+    sealed_n = sum(x["closed"] for x in records)
+    counts = {"sealed": sealed_n, "failed": len(records) - sealed_n}
+
+    # 地域分类：省级地域缓存优先、缺则补抓（静态数据，不受 --no-fetch 限制）。
+    regions = load_regions([x["code"] for x in records], args.date)
+    for record in records:
+        record["region"] = regions.get(record["code"], "未知")
+
+    # 龙头联动：昨日涨停池与锚点股分时缓存优先、缺则补抓，不受 --no-fetch 限制。
+    live_date = os.environ.get("ZT_LIVE_DATE") or dt.date.today().strftime("%Y%m%d")
+    link_records, prev_closes = [], {}
+    for record in records:
+        prev_closes[record["code"]] = record.get("prev_close")
+        mapped, broke = [], False
+        for event in sorted(record["events"], key=lambda e: (e["time"], EVENT_ORDER[e["type"]])):
+            if event["type"] == "上板":
+                mapped.append((event["time"][:5], "回封" if broke else "封板"))
+            elif event["type"] == "炸板":
+                broke = True
+                mapped.append((event["time"][:5], "炸板"))
+        link_records.append((record["code"], record["name"], record["industry"],
+                             record["status"], mapped,
+                             record["board"] if record["closed"] else 0))
+    limit_prices = {record["code"]: record.get("limit_raw") for record in records}
+    linkage = seal_linkage.collect(args.date, link_records, series_map, prev_closes,
+                                   is_today=args.date == live_date,
+                                   limit_prices=limit_prices)
+
+    filename = f"封板时间线_{date_iso}.xlsx"
+    local = BASE / filename
+    link_stat = create_workbook(records, date_iso, counts, local, linkage=linkage)
     events_path = DATA / f"events_{args.date}.json"
     events_path.write_text(json.dumps({"date": date_iso, "pools": {"zt": len(pools["zt"]), "zb": len(pools["zb"]),
                                                                   "overlap": pools["overlap"]},
-                                       "stocks": records}, ensure_ascii=False), "utf-8")
-    sealed_n = sum(x["closed"] for x in records)
-    counts = {"sealed": sealed_n, "failed": len(records) - sealed_n}
-    filename = f"封板时间线_{date_iso}.xlsx"
-    local = BASE / filename
-    create_workbook(records, date_iso, counts, local)
+                                       "stocks": records, "linkage": link_stat}, ensure_ascii=False), "utf-8")
     out_dir = Path(args.out).expanduser().resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     desktop = out_dir / filename
@@ -760,6 +896,12 @@ def main():
     n_mismatch = sum(x["stats"]["zbc_delta"] != 0 for x in records)
     print(f"完成：{len(records)}只｜封至收盘{sealed_n}｜未回封{len(records)-sealed_n}｜"
           f"事件{n_events}｜大漏单{n_leaks}｜zbc口径差异{n_mismatch}只")
+    if link_stat:
+        print(f"龙头联动：今日龙头 {link_stat['top']} 炸板后上板 {link_stat['ups']}/炸板 {link_stat['downs']}；"
+              f"翻绿/跌停后炸板 {link_stat.get('crash_downs', 0)}/骤跌 {link_stat.get('crash_drops', 0)}；"
+              f"老龙 {link_stat['dragons']} 窗口内命中 {link_stat['dragon_hits']}；"
+              f"历史高标 {link_stat['hist']} 翻红 {link_stat['anchor']} → 上板 {link_stat['hist_ups']}/"
+              f"骤拉 {link_stat['surges']}/转绿炸板 {link_stat['greens']}")
     print(f"输出 {local}")
     print(f"主输出 {desktop}")
     print(f"SHA256 {digest(local)}")

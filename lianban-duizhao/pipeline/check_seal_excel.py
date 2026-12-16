@@ -40,7 +40,7 @@ def main():
     with zipfile.ZipFile(local) as archive:
         assert archive.testzip() is None, "XLSX ZIP结构损坏"
     wb = load_workbook(local, data_only=False)
-    assert wb.sheetnames == ["封板时间线", "事件明细", "逐股校验", "口径说明"]
+    assert wb.sheetnames == ["封板时间线", "龙头联动", "地域分类", "口径说明"]
     ws = wb["封板时间线"]
     minutes = minute_columns()
     assert ws.freeze_panes == "D5"
@@ -147,17 +147,82 @@ def main():
         first_up = min(e["time"] for e in record["events"] if e["type"] == "上板")
         assert first_up == "09:34:00", f"东方海洋首次分钟确认上板应为09:34，实为{first_up}"
 
-    detail = wb["事件明细"]
-    assert detail.max_row - 1 == sum(len(x["events"]) for x in records), "事件明细行数不一致"
-    detail_codes = {detail.cell(row, 2).value for row in range(2, detail.max_row + 1)}
-    expected_detail_codes = {x["code"] for x in records if x["events"]}
-    assert detail_codes == expected_detail_codes, "事件明细股票覆盖与事件数据不一致"
-    check = wb["逐股校验"]
-    assert check.max_row - 1 == len(records), "逐股校验行数不一致"
-    assert {check.cell(row, 2).value for row in range(2, check.max_row + 1)} == set(by_code)
+    # 龙头联动第二张表：标题、三段结构、龙头/老龙/历史高标名单与事件数据一致。
+    linkage = payload.get("linkage") or {}
+    lk = wb["龙头联动"]
+    assert str(lk.cell(1, 1).value or "") == f"龙头联动｜{date_iso}", "龙头联动标题异常"
+    lk_text = "\n".join(str(lk.cell(row, col).value or "")
+                        for row in range(1, lk.max_row + 1) for col in range(1, 6))
+    for phrase in ("一、今日龙头（最高板）", "二、老龙（2 只）", "三、最近历史高标",
+                   "距锚点(分)", "骤拉", "备查", "翻绿", "跌停"):
+        assert phrase in lk_text, f"龙头联动缺少：{phrase}"
+    top_names = [n for n in (linkage.get("top") or "").split("、") if n]
+    assert top_names, "事件数据缺今日龙头名单"
+    expected_boards = {x["board"] for x in records}
+    max_board = max(expected_boards)
+    assert all(n in lk_text for n in top_names), "龙头联动缺今日龙头名称"
+    assert {x["name"] for x in records if x["board"] == max_board} == set(top_names), \
+        "龙头联动今日龙头与最高板集合不一致"
+    for dragon_code, dragon_name in (("002242", "九阳股份"), ("002086", "东方海洋")):
+        assert dragon_code in lk_text and dragon_name in lk_text, f"龙头联动缺老龙 {dragon_name}"
+        assert dragon_name in (linkage.get("dragons") or ""), f"事件数据缺老龙 {dragon_name}"
+    if linkage.get("hist"):
+        assert linkage["hist"] in lk_text, "龙头联动缺历史高标名称"
+    header_rows = 0
+    for row in range(1, lk.max_row + 1):
+        if [lk.cell(row, col).value for col in range(1, 5)] in (
+                ["时间", "股票", "板位", "类型 / 后续"], ["时间", "股票", "板位", "动作"]):
+            header_rows += 1
+            for r2 in range(row + 1, lk.max_row + 1):
+                val = lk.cell(r2, 5).value
+                if val is None or str(lk.cell(r2, 4).value or "").startswith(("窗口", "炸板")):
+                    break
+                if isinstance(val, (int, float)):
+                    assert 0 <= val <= 2, f"联动表距锚点越界：{val}"
+    assert header_rows == linkage.get("tables", 0), \
+        f"联动表张数与事件数据不一致：{header_rows} != {linkage.get('tables')}"
+
+    # 地域分类第三张表：顶行省份、连板降序蓝色间隔行、每股恰好出现一次。
+    rg = wb["地域分类"]
+    assert rg.freeze_panes == "B2", "地域分类冻结窗格应为 B2"
+    assert rg.cell(1, 1).value == "连板＼地域", "地域分类 A1 表头异常"
+    provs = [rg.cell(1, col).value for col in range(2, rg.max_column + 1)]
+    assert provs and len(provs) == len(set(provs)) and all(provs), "地域分类省份列重复或为空"
+    expected_regions = {x.get("region") or "未知" for x in records}
+    assert set(provs) == expected_regions, \
+        f"地域分类省份集合与事件数据不一致：{set(provs)} != {expected_regions}"
+    levels, seen = [], []
+    current_board = None
+    for row in range(2, rg.max_row + 1):
+        a = rg.cell(row, 1).value
+        if isinstance(a, str) and re.fullmatch(r"(首板|\d+板)", a):
+            current_board = 1 if a == "首板" else int(a[:-1])
+            levels.append(current_board)
+            for col in range(1, rg.max_column + 1):
+                fill = rg.cell(row, col).fill
+                assert fill is not None and str(fill.fgColor.rgb or "").endswith("4472C4"), \
+                    f"地域分类第{row}行应为整行蓝色间隔行"
+        else:
+            assert current_board is not None, f"地域分类第{row}行数据行之前缺蓝色间隔行"
+            for col in range(2, rg.max_column + 1):
+                text = str(rg.cell(row, col).value or "")
+                for name in [x.strip() for x in text.split("\n") if x.strip()]:
+                    seen.append((name.rstrip(" *"), provs[col - 2], current_board))
+    expected_levels = sorted({x["board"] for x in records}, reverse=True)
+    assert levels == expected_levels, \
+        f"地域分类连板层级不一致：{levels} != {expected_levels}"
+    assert len(seen) == len(records), f"地域分类股票数不一致：{len(seen)} != {len(records)}"
+    rec_by_name = {x["name"]: x for x in records}
+    for name, prov, board in seen:
+        rec = rec_by_name.get(name)
+        assert rec, f"地域分类出现未知股票：{name}"
+        assert (rec.get("region") or "未知") == prov, f"{name} 地域分类省份错误：{prov}"
+        assert rec["board"] == board, f"{name} 地域分类板位错误：{board}"
+
     notes = wb["口径说明"]
     notes_text = "\n".join(str(notes.cell(row, 2).value or "") for row in range(1, notes.max_row + 1))
-    for phrase in ("未回封", "严格大于10000手", "固定窗口", "约3秒聚合逐笔", "不是交易所委托队列"):
+    for phrase in ("未回封", "严格大于10000手", "固定窗口", "约3秒聚合逐笔", "不是交易所委托队列",
+                   "龙头联动", "翻绿", "跌停", "地域", "省级"):
         assert phrase in notes_text, f"口径说明缺少：{phrase}"
 
     digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
@@ -167,7 +232,9 @@ def main():
         assert any(e["type"] == "上板" and e["time"] == "09:25:00" for e in anchor["events"]), "真视通09:25锚点异常"
     print(f"Excel验收通过：{len(records)}只，分区 {dict(sorted(actual_groups.items(), reverse=True))}")
     print(f"事件 {sum(event_counts.values())}：{dict(event_counts)}；zbc口径差异 {len(mismatch)} 只")
-    print(f"工作表、逐股事件、10分钟最大漏单、分钟矩阵、ZIP结构与双端hash均一致")
+    print(f"龙头联动：今日龙头 {linkage.get('top')}｜联动表 {linkage.get('tables')} 张｜"
+          f"老龙 {linkage.get('dragons')}｜历史高标 {linkage.get('hist')} 翻红 {linkage.get('anchor')}")
+    print(f"工作表、逐股事件、10分钟最大漏单、分钟矩阵、龙头联动、地域分类、ZIP结构与双端hash均一致")
     print(f"SHA256 {digest(local)}")
 
 

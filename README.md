@@ -12,10 +12,17 @@
 | `weekly-report` | 提供工作记录并要求“生成个人周报” | 无；仅明确要求时写 TXT |
 | `history-combo-derive` | **“历史组合”“组合看板”**，以今日首/二/三板为锚点，找近两年同身位历史日与走出 ≥5 连板的龙 | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json` 与当日 `section_data.json` |
 | `lianban-duizhao` | 技能 id 为 **`tidui-kanban`**；“梯队看板”“今日梯队”，只保留今日梯队，含老龙/指引/龙二及周期弹窗 | Python 3.8+、requests、websocket-client、chardet、openpyxl；最新数据需网络，验收需 Chrome |
-| `letter-hint` | “字母暗示”“名称暗示”，封至收盘股票按拼音首字母和两字母组合归类 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
+| `letter-hint` | “字母暗示”“名称暗示”，封板与炸板股按拼音首字母和两字母组合归类，炸板默认隐藏、可切换显示 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
 | `fupan-a-share` | **“复盘A股”**，串行生成封板时间线 Excel、字母暗示 HTML、梯队看板 HTML、寻龙看板 HTML、历史组合（组合看板）HTML | 编排技能；依赖 `seal-timeline`、`letter-hint`、`tidui-kanban`、`xunlong-kanban`、`history-combo-derive` |
 | `xunlong-kanban` | **“寻龙看板”**，主板非 ST、首板后横盘、自身 250 日低位，输出单文件 HTML | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json`；最新数据需网络 |
-| `zt-timeline-excel` | **“封板时间线”**，每日涨停/炸板/漏单分钟矩阵，第二个 sheet 为「龙头联动」（今日龙头 + 老龙 + 历史高标 + 龙头翻绿/跌停锚点） | Python 3.8+、openpyxl；实时数据需网络 |
+| `seal-timeline` | **“封板时间线”**，分钟末确认的触板 Excel，四表含「龙头联动」与地域分类；老龙为九阳股份、东方海洋 | Python 3.8+、requests、openpyxl；实时数据需网络 |
+| `zt-timeline-excel` | **“更新封板时间线”**，Hermes cron 版涨停/炸板/漏单分钟矩阵与龙头联动 | Python 3.8+、openpyxl；实时数据需网络 |
+
+### 2026-12-16 更新
+
+- **`letter-hint`** 纳入封至收盘股与涨停后炸板股；炸板股默认隐藏，页头按钮可展示/收起；浏览器验收检查双态与炸板弹窗。
+- **DSH `seal-timeline`** 老龙名单更新为九阳股份（002242）与东方海洋（002086）；汇总包新增该技能手册、联动实现、工作簿生成/验收脚本及名单回归测试。
+- `fupan-a-share` 的字母暗示步骤同步为封板股默认显示、炸板股可切换显示。
 
 ### 2026-12-11 更新
 
