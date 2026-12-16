@@ -13,6 +13,7 @@ EXPECTED = {
     "explain-code",
     "smart-sensing-youth-post",
     "weekly-report",
+    "market-analysis",
     "history-combo-derive",
     "lianban-duizhao",
     "seal-timeline",
@@ -46,6 +47,7 @@ REQUIRED = {
     ],
     "seal-timeline": ["README.md", "SKILL.md"],
     "fupan-a-share": ["使用说明.md"],
+    "market-analysis": ["price_gate.py"],
     "xunlong-kanban": ["pipeline/xunlong.py", "pipeline/requirements.txt"],
     "zt-timeline-excel": [
         "scripts/zt_timeline_excel.py", "scripts/zt_linkage.py",

@@ -1,6 +1,6 @@
 # Useful AI Skills Summary
 
-整理日期：2026-11-11（2026-12-11 更新）。此包汇总当前使用的 **10 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
+整理日期：2026-11-11（2026-12-16 更新）。此包汇总当前使用的 **11 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
 
 ## 技能总览
 
@@ -10,6 +10,7 @@
 | `explain-code` | “讲解代码”“逐句解释这个文件”，以前端转后端视角讲代码 | 无 |
 | `smart-sensing-youth-post` | “青年突击队推文”“智能感知项目宣传稿” | 无；事实不足时标【待补充】 |
 | `weekly-report` | 提供工作记录并要求“生成个人周报” | 无；仅明确要求时写 TXT |
+| `market-analysis` | **“市场分析”**，默认聚焦科技、能源相关行业/主业，主板非ST、总市值≤1000亿元、近5年复权分位≤25%，输出单文件 HTML | Python 3.9+ 标准库；最新行情需网络（腾讯前复权日线接口） |
 | `history-combo-derive` | **“历史组合”“组合看板”**，以今日首/二/三板为锚点，找近两年同身位历史日与走出 ≥5 连板的龙 | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json` 与当日 `section_data.json` |
 | `lianban-duizhao` | 技能 id 为 **`tidui-kanban`**；“梯队看板”“今日梯队”，只保留今日梯队，含老龙/指引/龙二及周期弹窗 | Python 3.8+、requests、websocket-client、chardet、openpyxl；最新数据需网络，验收需 Chrome |
 | `letter-hint` | “字母暗示”“名称暗示”，封板与炸板股按拼音首字母和两字母组合归类，炸板默认隐藏、可切换显示 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
@@ -20,6 +21,7 @@
 
 ### 2026-12-16 更新
 
+- **`market-analysis`（市场分析）**：默认只纳入科技、能源相关行业/主业（其他行业本期暂不纳入，可按主业认定或由用户明确要求放开全行业）；历史低位阈值由五年复权区间分位 ≤20% 调整为 ≤25%，`price_gate.py` 同步改为 25% 判定；12-15 样本基线重算为 39 只中 20 只通过、19 只超线。
 - **`letter-hint`** 纳入封至收盘股与涨停后炸板股；炸板股默认隐藏，页头按钮可展示/收起；浏览器验收检查双态与炸板弹窗。
 - **DSH `seal-timeline`** 老龙名单更新为九阳股份（002242）与东方海洋（002086）；汇总包新增该技能手册、联动实现、工作簿生成/验收脚本及名单回归测试。
 - `fupan-a-share` 的字母暗示步骤同步为封板股默认显示、炸板股可切换显示。
@@ -83,6 +85,7 @@ Useful-AI-Skills-Summary/
 ├── explain-code/
 ├── smart-sensing-youth-post/
 ├── weekly-report/
+├── market-analysis/          # 市场分析（科技/能源优先，五年复权分位≤25%）
 ├── history-combo-derive/
 ├── lianban-duizhao/           # SKILL.md 内 name: tidui-kanban
 ├── letter-hint/

@@ -1,4 +1,4 @@
-"""A股五年日收盘区间位置。Python 3.9+ 标准库，输出 UTF-8 JSON。"""
+"""A股五年日收盘区间位置（历史低位门槛：区间分位 ≤25%）。Python 3.9+ 标准库，输出 UTF-8 JSON。"""
 import argparse, json, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
@@ -27,7 +27,7 @@ def load(s,a,b,adj):
 
 def calc(p,l,h):
     if h<=l or not l<=p<=h: raise ValueError('无效区间')
-    return 100*(p-l)/(h-l),l+(h-l)/5,5*(p-l)<=h-l
+    return 100*(p-l)/(h-l),l+(h-l)/4,4*(p-l)<=h-l
 
 def scan(s,t):
     info={'code':s,'end':str(t),'status':'待核验','urls':[]}
