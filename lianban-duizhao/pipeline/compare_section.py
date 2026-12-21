@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """今日梯队 + 2024 年以来老龙/指引关系 -> section_data.json。
-
-文件名保留以免破坏现有本机流水线；不再选择历史对照日，也不生成历史卡组。
+文件名保留以免破坏现有本机流水线；不再渲染历史对照日，也不生成历史卡组。
 """
 import json
 import sys
@@ -11,7 +10,7 @@ from leader_cycles import derive_leader_maps
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-CUR_DATE = "2026-12-04"
+CUR_DATE = "2026-12-21"
 HISTORY_START = "2024-01-01"
 BASE = Path(__file__).resolve().parent
 
@@ -52,7 +51,7 @@ def enrich_rival_rows(rows, extra, current_lb):
 
 
 def enrich_cycle_rows(rows, extra):
-    """给指引/周期行补所属地域与行业；无源数据留空，不推测。"""
+    """给指引周期行补所属地域与行业；无源数据留空，不推测。"""
     enriched = []
     for row in rows:
         item = dict(row)
@@ -66,7 +65,7 @@ def enrich_cycle_rows(rows, extra):
 def main():
     hist, cur = load()
     current_codes = {s["code"] for s in cur["stocks"]}
-    # 2024 年以前的数据即使保留在缓存里也不参与识别；当前日只使用东财当前池。
+    # 2024 年以前的数据即使保留在缓存里也不参与识别；当前日直接使用东财当前池
     daily = {
         date: payload["stocks"]
         for date, payload in hist.items()
@@ -112,8 +111,9 @@ def main():
             "order_amount": stock.get("order_amount"),
             "zbc": stock.get("zbc"),
             "high_days": stock.get("high_days") or ("首板" if stock["lb"] == 1 else f'{stock["lb"]}连板'),
-            "tags": (ex.get("concepts") or stock.get("tags") or [])[:2],
-            "tag_src": "concept" if ex.get("concepts") else "industry",
+            "tags": (ex.get("concepts") or ex.get("concepts_all") or stock.get("tags") or [])[:2],
+            "tag_src": "concept" if (ex.get("concepts") or ex.get("concepts_all")) else "industry",
+            "concepts_all": (ex.get("concepts_all") or ex.get("concepts") or []),
             "old_dragon_cycles": old_cycles,
             "guide_leaders": guide_leaders,
             "dragon_second": dragon_seconds,
@@ -126,7 +126,7 @@ def main():
         row["code"] for card in cur_cards for kind in ("wins", "losses")
         for row in card[kind]
     })
-    # 指引关联的龙头同样需要地域/行业，单独列一份供资料脚本补齐。
+    # 指引关联的龙头同样需要地域、行业，单独一份供资料脚本补齐
     guide_profile_codes = sorted({
         row["code"] for card in cur_cards for row in card["guide_leaders"]
     })
@@ -134,7 +134,7 @@ def main():
         "cur_date": CUR_DATE,
         "cur_total": cur["total"],
         "cur_cards": cur_cards,
-        # 保留空数组兼容概念、资料脚本的现有读取方式；页面不会生成历史对照组。
+        # 保留空数组兼容概念与资料脚本的现有读取方式；页面上不生成历史对照组
         "his_cards": [],
         "scan": {
             "start": dates[0],
@@ -161,15 +161,15 @@ def main():
     }
     (BASE / "section_data.json").write_text(json.dumps(out, ensure_ascii=False), "utf-8")
     print(f'今日 {len(cur_cards)} 只 / 最高 {out["max_lb"]} 板 / 老龙 {out["n_old_dragon"]} / 指引 {out["n_guide"]} / 龙二 {out["n_dragon_second"]}')
-    print(f'2024 年以来完整老龙周期 {out["leader_cycle_count"]} 个；历史对照组已移除')
-    print(f'同首板输赢：{out["n_rival_stock"]} 只今日股有战绩，涉及 {len(rival_profile_codes)} 个对手')
+    print(f'2024 年以来完整老龙周期 {out["leader_cycle_count"]} 个，历史对照组已移除')
+    print(f'同首板输赢：{out["n_rival_stock"]} 只今日股有战绩，涉及 {len(rival_profile_codes)} 只对手')
     print(f'指引关联龙头 {len(guide_profile_codes)} 只，地域行业随资料脚本补齐')
     for card in cur_cards:
         if card["old_dragon_cycles"] or card["guide_leaders"] or card["dragon_second"]:
             print(card["name"],
                   f'老龙周期 {len(card["old_dragon_cycles"])}',
                   f'指引龙头 {len({x["code"] for x in card["guide_leaders"]})} 个',
-                  f'龙二跟随 {len(card["dragon_second"])} 段')
+                  f'龙二跟随 {len(card["dragon_second"])} 个')
 
 
 if __name__ == "__main__":

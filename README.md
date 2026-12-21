@@ -1,6 +1,6 @@
 # Useful AI Skills Summary
 
-整理日期：2026-11-11（2026-12-16 更新）。此包汇总当前使用的 **11 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
+整理日期：2026-11-11（2026-12-21 更新）。此包汇总当前使用的 **13 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
 
 ## 技能总览
 
@@ -16,8 +16,25 @@
 | `letter-hint` | “字母暗示”“名称暗示”，封板与炸板股按拼音首字母和两字母组合归类，炸板默认隐藏、可切换显示 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
 | `fupan-a-share` | **“复盘A股”**，串行生成封板时间线 Excel、字母暗示 HTML、梯队看板 HTML、寻龙看板 HTML、历史组合（组合看板）HTML | 编排技能；依赖 `seal-timeline`、`letter-hint`、`tidui-kanban`、`xunlong-kanban`、`history-combo-derive` |
 | `xunlong-kanban` | **“寻龙看板”**，主板非 ST、首板后横盘、自身 250 日低位，输出单文件 HTML | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json`；最新数据需网络 |
-| `seal-timeline` | **“封板时间线”**，分钟末确认的触板 Excel，四表含「龙头联动」与地域分类；老龙为九阳股份、东方海洋 | Python 3.8+、requests、openpyxl；实时数据需网络 |
+| `seal-timeline` | **“封板时间线”**，分钟末确认的触板 Excel，五表含「龙头联动」「地域分类」「相似代码」；老龙为九阳股份、东方海洋 | Python 3.8+、requests、openpyxl；实时数据需网络 |
 | `zt-timeline-excel` | **“更新封板时间线”**，Hermes cron 版涨停/炸板/漏单分钟矩阵与龙头联动 | Python 3.8+、openpyxl；实时数据需网络 |
+| `concept-suppress` | **“概念压制”**，按当天连板天梯的「最全概念」分列（同概念 ≥2 只才保留，1 只剔除），样式参考字母暗示 | Python 3.8+、websocket-client（仅浏览器验收）；依赖 `tidui-kanban` 的 `section_data.json` 与 `stock_extra.json` |
+
+### 2026-12-21 更新
+
+- **`seal-timeline` 新增第四张表「相似代码」（工作簿由四张变五张）**：
+  - 连板天梯取今日**封至收盘**涨停股；相似代码 = **代码后三位数字排序后相同的三位数**（`113` 列含 113、131、311，相同数字、不同顺序算一列）。
+  - 矩阵布局：第 1 行为相似代码列（A1 = `连板＼相似代码`，按列内最高板降序、只数降序、相似代码升序），行按连板天数从高到低（连板数高的在上），每个层级前一行**整行中蓝色**（`4472C4`）隔开，**不同列之间插蓝色分隔列**；同列同层多只换行堆叠，A 列写该层只数；**只列 ≥2 只的相似代码**，未成组的写入表末「未入组」；冻结 `B2`。
+  - `lianban-duizhao/pipeline/build_seal_excel.py` 新增 `code_similar_groups()` / `write_code_similar_sheet()`；`check_seal_excel.py` 扩为五表并逐列复核（列名集合与顺序、蓝色分隔列、层级行、每列每层名单与只数、只含封至收盘、无重复）；口径说明新增「相似代码」行。
+  - 12-21 基线：封至收盘 86 只 → 相似代码 **11 列**、覆盖 23 只、未入组 0；两池并集 117 只、事件 240（上板 161 / 炸板 75 / 大漏单 4）。
+- **`tidui-kanban`（梯队看板）弹窗「领涨概念」改为三源合并全量**：
+  - `fetch_concepts.py` 新增 `concepts_all`：**东财 F10 所属概念 + 同花顺概念题材**（`basic.10jqka.com.cn/{code}/concept.html` 的 `gnName`）**+ 大智慧概念板块**（`mnews.gw.com.cn/.../f10/gntc.json` 的 `bklist`，只取 `bkcode` 993/994）合并去重；卡片仍只用前二（`concepts`）。
+  - 名称归一 `normalize_concept()`：去末尾「概念」、全角括号转半角、别名合并（华为鸿蒙→鸿蒙、DRG→DRG/DIP、阿里→阿里巴巴、操作系统→国产操作系统、央企改革/央企国企改革→央国企改革、AI应用(智能体)→AI智能体），括号变体按基名去重；**东财名同样归一**，避免「华为概念/华为」「DeepSeek概念/DeepSeek」跨股票被拆成两列。
+  - 排序：卡片前二在最前，其余按今日同概念涨停家数降序（板块涨幅接口可用时东财概念按当日涨幅）；`board_gains()` 在 `ulist`/`push2his` 全断连时**探测一次即返回**，不再逐板块重试卡住；`ulist` 板块键统一 `str(int(code))`（否则带前导零匹配不上）。
+  - 前端：`compare_section.py` 输出 `concepts_all`（东财概念为空时 `tags` 也回退到它）、`build.py` 写入 `DETAIL`、`template.html` 新增「领涨概念（全量）N 个」区块（chip 可滚动、前二描边高亮、无概念隐藏），弹窗标签行不再只放前二概念。
+  - 验收：`check.py` 增加全量概念一致性/超集/无重复/区块默认隐藏 + 太极股份「网约车、无人驾驶」锚点；`browser_check.py` 增加 chip 数 = payload、前二高亮、标签行不再放前二概念。12-21 基线：86 只、530 个唯一概念、全量 2317 条（此前仅东财约 1017 条）。
+- **新增 `concept-suppress`（概念压制）技能**：按当天连板天梯的「最全概念」分列，**同一概念 ≥2 只股票才保留、只有 1 只的概念整列剔除**；列头 `概念 · N 只 · 最高 X板`，列内按连板天数分组（高板在上）、组内按封单比降序；弹窗展示该股全部概念（chip 标「N 只」，≥2 只高亮）。输出 `概念压制_<YYYY-MM-DD>.html`（Windows 平铺 `~/Desktop/临时文件`，留档本技能 `pipeline/`），样式参考字母暗示。含 `check_concept_browser.py` 浏览器验收。12-21 基线：天梯 86 只、概念 530 个 → 保留 **333 列**、剔除单只概念 197 个、覆盖 86/86，最大列「人工智能」46 只。
+- `fupan-a-share` 同步：封板时间线按五表执行（含「相似代码」）；梯队看板弹窗为全量概念；**概念压制不在五件套固定产出内**，用户单独要求时按 `concept-suppress` 执行，不改变五件套的文件名与数量。
 
 ### 2026-12-16 更新
 
@@ -90,6 +107,7 @@ Useful-AI-Skills-Summary/
 ├── lianban-duizhao/           # SKILL.md 内 name: tidui-kanban
 ├── letter-hint/
 ├── xunlong-kanban/           # SKILL.md 内 name: xunlong-kanban
+├── concept-suppress/         # 概念压制（概念 × 连板天梯，≥2 只才成列）
 ├── zt-timeline-excel/        # 每日封板时间线（Hermes cron 用三表版）
 └── fupan-a-share/
 ```

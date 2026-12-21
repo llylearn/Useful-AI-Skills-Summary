@@ -154,7 +154,8 @@ def build_footer(data):
                 if data.get("n_tag_fallback") else "")
     return (
         f'<b>今日范围</b>：东方财富 {data["cur_date"]} 收盘涨停池，共 {data["cur_total"]} 只；'
-        f'仅保留今日梯队，不含收盘未回封股票。概念标签取 {concept_note}{fallback}；'
+        f'仅保留今日梯队，不含收盘未回封股票。卡片概念标签取 {concept_note}前二{fallback}；'
+        f'弹窗「领涨概念」为东财 F10 所属概念 + 同花顺概念题材 + 大智慧概念板块合并去重后的全量（前二与卡片同口径，其余按今日同概念涨停家数降序，涨幅接口可用时东财概念按当日板块涨幅降序）；'
         f'行业只在弹窗展示，地域、封单额、成交额与封单/成交占比沿用原口径，占比固定两位小数。<br>'
         f'<b>老龙</b>：扫描 {data["scan"]["start"]} 至 {data["cur_date"]}，2024 年以前忽略；'
         f'完整周期从源数据 lb=1 的首板开始，下一交易日 lb 未严格递增 1 即断板，下一交易日为断板日。'
@@ -190,6 +191,7 @@ def main():
             "seal_turnover_pct": card.get("seal_turnover_pct"),
             "zbc": "" if card["zbc"] is None else card["zbc"],
             "high_days": card["high_days"], "tags": card["tags"],
+            "concepts_all": card.get("concepts_all") or [],
             "seal_lines": seal_lines(card),
             "old_dragon_cycles": card.get("old_dragon_cycles") or [],
             "guide_leaders": card.get("guide_leaders") or [],

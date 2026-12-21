@@ -662,6 +662,95 @@ def write_region_sheet(wb, records):
     ws.freeze_panes = "B2"
 
 
+def code_similar_groups(records):
+    """连板天梯（今日封至收盘涨停）按「相似代码」分组：代码后三位数字排序后相同的算一组
+    （如 113 组含 113、131、311，相同数字、不同顺序算一列）。只返回 ≥2 只的组，
+    按列内最高板降序、只数降序、相似代码升序排列。返回 [(key, members)]。"""
+    sealed = [r for r in records if r["closed"]]
+    buckets = defaultdict(list)
+    for record in sealed:
+        buckets["".join(sorted(record["code"][-3:]))].append(record)
+    groups = [(key, members) for key, members in buckets.items() if len(members) >= 2]
+    groups.sort(key=lambda item: (-max(x["board"] for x in item[1]), -len(item[1]), item[0]))
+    return groups
+
+
+def write_code_similar_sheet(wb, records, date_iso):
+    """第四张表「相似代码」：矩阵布局。第 1 行为相似代码列（代码后三位数字排序后的三位数，
+    113 列含 113/131/311），列内股票按连板天数分段、高的在上；每个连板层级前一行中蓝色填充
+    （4472C4）隔开，不同列之间用蓝色列隔开；只列 ≥2 只的相似代码。"""
+    ws = wb.create_sheet("相似代码", 3)
+    ws.sheet_view.showGridLines = False
+    sealed = [r for r in records if r["closed"]]
+    groups = code_similar_groups(records)
+    board_label = lambda b: "首板" if b == 1 else f"{b}板"
+    covered = {r["code"] for _, members in groups for r in members}
+    lone = [r for r in sealed if r["code"] not in covered]
+    head_fill = PatternFill("solid", fgColor="356B9A")
+    sep_fill = PatternFill("solid", fgColor="4472C4")
+    thin = Side(style="thin", color="E7ECF1")
+
+    ws.cell(1, 1, "连板＼相似代码")
+    if not groups:
+        ws.cell(1, 1).fill = head_fill
+        ws.cell(1, 1).font = Font(color="FFFFFF", bold=True, size=10)
+        ws.cell(2, 1, "今日连板天梯没有相似代码（≥2 只）")
+        return 0
+    ncol = 2 * len(groups)                      # A 列 + 每组一列 + 列间蓝色分隔列
+    data_cols = [2 + 2 * gi for gi in range(len(groups))]
+    sep_cols = [3 + 2 * gi for gi in range(len(groups) - 1)]
+    for ci in range(1, ncol + 1):
+        cell = ws.cell(1, ci)
+        cell.fill = head_fill
+        cell.font = Font(color="FFFFFF", bold=True, size=10)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+    for gi, (key, _members) in enumerate(groups):
+        ws.cell(1, data_cols[gi], key)
+    ws.row_dimensions[1].height = 22
+    ws.column_dimensions["A"].width = 10
+    for col in data_cols:
+        ws.column_dimensions[get_column_letter(col)].width = 14
+    for col in sep_cols:
+        ws.column_dimensions[get_column_letter(col)].width = 3
+
+    levels = sorted({x["board"] for _, members in groups for x in members}, reverse=True)
+    row = 2
+    for board in levels:
+        for ci in range(1, ncol + 1):
+            ws.cell(row, ci).fill = sep_fill
+        cell = ws.cell(row, 1, board_label(board))
+        cell.font = Font(color="FFFFFF", bold=True, size=10)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        ws.row_dimensions[row].height = 18
+        row += 1
+        at_level = [x for _, members in groups for x in members if x["board"] == board]
+        max_lines = 1
+        for gi, (_key, members) in enumerate(groups):
+            names = sorted((x for x in members if x["board"] == board), key=lambda x: x["code"])
+            if not names:
+                continue
+            cell = ws.cell(row, data_cols[gi], "\n".join(x["name"] for x in names))
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            cell.font = Font(size=9, color="273444")
+            cell.border = Border(bottom=thin)
+            max_lines = max(max_lines, len(names))
+        for ci in sep_cols:
+            ws.cell(row, ci).fill = sep_fill
+        cell = ws.cell(row, 1, f"{len(at_level)}只")
+        cell.font = Font(size=9, color="7A8795")
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        ws.row_dimensions[row].height = max(20, 14 * max_lines + 6)
+        row += 1
+    ws.freeze_panes = "B2"
+
+    row += 1
+    ws.cell(row, 1, f"相似代码＝代码后三位数字排序后的三位数（113 列含 113/131/311，相同数字不同顺序算一列）；"
+                    f"连板天梯 {len(sealed)} 只中相似代码 {len(groups)} 列、覆盖 {len(covered)} 只，"
+                    f"未成组 {len(lone)} 只未列；连板数高的在上，中蓝色行隔开连板层级，蓝色列隔开各列。")
+    ws.cell(row, 1).font = Font(size=9, color="748095")
+    return len(groups)
+
+
 def create_workbook(records, date_iso, pool_counts, output_path, linkage=None):
     wb = Workbook()
     ws = wb.active
@@ -774,6 +863,9 @@ def create_workbook(records, date_iso, pool_counts, output_path, linkage=None):
     # 第三张表：地域分类（省份 × 连板天数矩阵）。
     write_region_sheet(wb, records)
 
+    # 第四张表：连板天梯·代码相似（代码后三位至少两位数字相同的连板股归为一组）。
+    similar_group_count = write_code_similar_sheet(wb, records, date_iso)
+
     notes = wb.create_sheet("口径说明")
     notes.column_dimensions["A"].width = 22
     notes.column_dimensions["B"].width = 110
@@ -792,6 +884,7 @@ def create_workbook(records, date_iso, pool_counts, output_path, linkage=None):
         ("逐笔粒度", "上板/炸板不使用约3秒聚合逐笔直接判定，而由分时分钟末价格确认；东财 details/get 或腾讯 detail/data 逐笔仅用于大漏单。分钟确认炸板数与东财zbc可能不同，差值在事件数据缓存 events_YYYYMMDD.json 的 stats 中列明。"),
         ("龙头联动", "龙头联动第二张表。今日龙头按今日冲击板位取最高者（封住用东财lbc；未回封用昨日连板+1），其炸板后2分钟窗口（含锚点分钟）内统计谁上板、谁炸板；所有锚点股（今日龙头、老龙、历史高标）另设翻绿（最后一次由红转绿，跌破昨收）与跌停（分钟末首次到跌停价；跌停价=昨收×(1-幅度档)，幅度档优先由涨停价÷昨收反推，缺涨停价按代码板块规则：北交30%/创业科创20%/ST5%/其余10%）两类锚点，锚点后2分钟内统计谁炸板、谁骤跌≥3%（骤跌标注随后是否炸板），全天未翻绿/未到跌停价写注明行不出表。老龙（固定名单：九阳股份002242、东方海洋002086）与最近10个交易日连板最高且今日不在涨停池的历史高标，以「最后一次由绿转红」为翻红锚点，锚点后2分钟内统计上板、骤拉≥3%且随后上板、由红转绿且随后炸板三类联动，窗口外事件写入备查行不计数。上板按是否已炸过板区分首次封板/回封；红绿相对昨收判定。昨日涨停池缓存 seal_excel_data/zt_pool_cache.json，避免接口抖动把昨日池换成更早一天；锚点股分时缓存于 minutes_<date> 同格式文件。"),
         ("地域分类", "第三张表。顶行为省份列（按列内最高板降序、只数降序、省名排列），行按连板天数从高到低、每层前一行蓝色填充作间隔；未回封股名后带 *。地域取东财 F10 注册地址 REG_ADDRESS 解析到省级（去掉市/区，如广西南宁→广西），不信 PROVINCE 字段（注册地/办公地分离时不可靠，仅兜底），仍失败记“未知”。地域缓存 seal_excel_data/regions_YYYYMMDD.json。"),
+        ("相似代码", "第四张表「相似代码」。连板天梯取今日封至收盘涨停股（东财 lbc；未回封不参与）。相似代码 = 代码后三位数字排序后的三位数，相同数字、不同顺序算一列（113 列含 113、131、311）；只列 ≥2 只的相似代码。矩阵布局：第 1 行为相似代码列（按列内最高板降序、只数降序、相似代码升序），行按连板天数从高到低（连板数高的在上），每个层级前一行中蓝色填充（4472C4）隔开，不同列之间用蓝色列隔开；同列同层多只股票在单元格内换行堆叠，A 列数据行写该层只数；冻结窗格 B2。"),
         ("生成时间", dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
     ]
     for r, values in enumerate(note_rows, 1):

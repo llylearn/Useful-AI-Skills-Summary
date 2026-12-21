@@ -11,20 +11,24 @@ whenToUse: 用户说「复盘A股」「A股复盘」「复盘今日A股」或要
 
 ## 一、固定产出
 
-五项必须使用同一个目标交易日 `<YYYY-MM-DD>`。封板时间线、字母暗示、梯队看板、历史组合的主输出放在 `~/Desktop/临时文件/`；寻龙看板按平台分流：Windows 输出到 `~/Desktop/临时文件/`（平铺，`DESKTOP_DIR` 可覆盖），macOS/Linux 输出到 `~/Documents/A/大A/每日复盘/<年>/<月>月/<日>/`：
+五项必须使用同一个目标交易日 `<YYYY-MM-DD>`。封板时间线、字母暗示、梯队看板的主输出放在 `~/Desktop/临时文件/`；**寻龙看板与历史组合按平台分流**：Windows 输出到 `~/Desktop/临时文件/`（平铺，`DESKTOP_DIR` 可覆盖），macOS/Linux 输出到 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`：
 
 | 顺序 | 原 skill | 主产出 | 原留档位置 |
 |---|---|---|---|
-| 1 | `seal-timeline` | `封板时间线_<YYYY-MM-DD>.xlsx` | `~/.dsh/skills/lianban-duizhao/pipeline/` |
+| 1 | `seal-timeline` | `封板时间线_<YYYY-MM-DD>.xlsx`（五张表：封板时间线 / 龙头联动 / 地域分类 / **相似代码** / 口径说明） | `~/.dsh/skills/lianban-duizhao/pipeline/` |
 | 2 | `letter-hint` | `字母暗示_<YYYY-MM-DD>.html` | `~/.dsh/skills/letter-hint/pipeline/` |
 | 3 | `tidui-kanban` | `梯队看板_<YYYY-MM-DD>.html` | `~/.dsh/skills/lianban-duizhao/pipeline/` |
-| 4 | `xunlong-kanban` | `寻龙看板_<YYYY-MM-DD>.html` | Windows：`~/Desktop/临时文件/`；macOS/Linux：`~/Documents/A/大A/每日复盘/<年>/<月>月/<日>/` |
+| 4 | `xunlong-kanban` | `寻龙看板_<YYYY-MM-DD>.html` | Windows：`~/Desktop/临时文件/`；macOS/Linux：`~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/` |
 | 5 | `history-combo-derive` | `历史组合_<YYYY-MM-DD>.html`（即「组合看板」） | `~/.dsh/skills/history-combo-derive/pipeline/output/` |
+
+- **历史组合的输出位置同样按平台分流**（与寻龙看板一致）：Windows 平铺 `~/Desktop/临时文件/`；macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`。脚本默认已按平台判断，无需手工传目录；需要强制另一种布局时用 `--root`（归档结构）或 `--out`（固定目录）。
 
 - 文件格式、基本文件名、输出目录和双端 SHA-256 一致性要求均不得改变。
 - 同日重跑覆盖同名文件，不添加 `_v2`、`_复盘`、`_更新` 等后缀，不额外建立汇总报告。
 - 梯队看板只展示今日梯队，包含老龙/指引/龙二 tag 和首板—断板周期弹窗；不再生成历史对照组。
+- 梯队看板弹窗的「领涨概念（全量）」为东财 F10 + 同花顺概念题材 + 大智慧概念板块合并去重后的全量概念（卡片仍只展示前二）；封板时间线第四张表「相似代码」把代码后三位数字排序后相同的连板股并成一列（113 含 113、131、311），只列 ≥2 只的列。
 - 历史组合就是用户口中的「组合看板」，固定文件名 `历史组合_<YYYY-MM-DD>.html`，不因叫法不同改名。
+- **概念压制不在五件套固定产出内**：用户若要「概念压制」，按 `concept-suppress` skill 单独执行（产出 `概念压制_<YYYY-MM-DD>.html`），不要擅自并入五件套，也不要因此改变五件套的文件名与数量。
 
 ## 二、执行前必须加载完整规则
 
@@ -42,7 +46,7 @@ whenToUse: 用户说「复盘A股」「A股复盘」「复盘今日A股」或要
 
 1. 用户指定交易日时，五项都使用该日期；未指定时，先确定同一个当天或最近已完成交易日，再贯穿五项执行。
 2. 周末、节假日或当天尚无完整交易数据时，按原 skill 规则回退最近交易日；不要让五份文件落在不同日期。
-3. Windows 统一使用 `~/.dsh/skills/.venv/Scripts/python.exe`，封板时间线、字母暗示、梯队看板、历史组合的主输出目录为 `~/Desktop/临时文件`；可用原脚本支持的 `DESKTOP_DIR`、`REVIEW_DIR` 或 `--out` 覆盖目录，但不能改文件名。寻龙看板按平台分流：Windows 平铺到 `~/Desktop/临时文件/`（`DESKTOP_DIR` 或 `--out-dir` 可覆盖），macOS/Linux 归档到 `~/Documents/A/大A/每日复盘/<年>/<月>月/<日>/`，文件名固定 `寻龙看板_<YYYY-MM-DD>.html`。
+3. Windows 统一使用 `~/.dsh/skills/.venv/Scripts/python.exe`，封板时间线、字母暗示、梯队看板的主输出目录为 `~/Desktop/临时文件`；可用原脚本支持的 `DESKTOP_DIR`、`REVIEW_DIR` 或 `--out` 覆盖目录，但不能改文件名。**寻龙看板与历史组合按平台分流**：Windows 平铺到 `~/Desktop/临时文件/`（`DESKTOP_DIR` 或 `--out-dir`/`--out` 可覆盖），macOS/Linux 归档到 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`，文件名不变。
 4. 五项串行执行，避免并发抓取触发行情源限流。顺序固定为：封板时间线 → 字母暗示 → 梯队看板 → 寻龙看板 → 历史组合。先完成封板时间线，再让字母暗示复用其有效事件缓存；寻龙看板依赖 `tidui-kanban` 更新到目标日的 `kaipan_history.json` 涨停池，必须排在梯队看板之后；历史组合放最后，它依赖当日东财涨停池缓存（封板时间线留存）、开盘啦 `kaipan_history.json`（梯队看板每日更新至前一交易日）与今日东财池连板高度，因此同样必须排在梯队看板之后。
 
 ## 四、执行与验收
@@ -53,7 +57,7 @@ whenToUse: 用户说「复盘A股」「A股复盘」「复盘今日A股」或要
 
 ### 2. 字母暗示
 
-严格按 `letter-hint` 的流程，以同一日期运行 `letter_hint.py --date <yyyyMMdd>`，再运行 `check_letter_browser.py <yyyyMMdd>`。封板股默认显示，炸板股进入字母与组合列、默认隐藏，右上角按钮切换显示；验收按钮切换、排序、弹窗和单文件 HTML。
+严格按 `letter-hint` 的流程，以同一日期运行 `letter_hint.py --date <yyyyMMdd>`，再运行 `check_letter_browser.py <yyyyMMdd>`。只保留封至收盘股票，单字母列与任意两字母组合列、排序、弹窗和单文件 HTML 形态均不变。
 
 ### 3. 梯队看板
 
@@ -65,12 +69,12 @@ whenToUse: 用户说「复盘A股」「A股复盘」「复盘今日A股」或要
 
 ### 5. 历史组合（组合看板）
 
-严格按 `history-combo-derive` 的流程，以同一目标交易日运行 `~/.dsh/skills/history-combo-derive/pipeline/derive_v2.py --date <yyyyMMdd> --out "$HOME/Desktop/临时文件"`，生成 `历史组合_<YYYY-MM-DD>.html`，并留档到 `pipeline/output/` 同名文件（两边 hash 一致）。核对：锚点股 = 东财涨停池封至收盘且 `lbc∈1~3`（剔除北交所）的只数与页面统计卡一致；页面为首/二/三板三张三列表（今日锚点股 / 历史同身位日 / 走出 ≥5 连板的龙（身位·当日板位→最高连板，连板天数写在个股 tag 里））；锚点股名称与地域同行左右分列（间隔 12px）、概念 chip 间隔 6px，含封单比（封单额/成交额，梯队看板同源）与今日领涨概念前二；历史龙 tag 内标注所属地域与今日领涨概念前二，若该龙今日也在涨停池则追加「今日N板」红标；锚点股区块间有蓝色隔断行；每条龙身位只能是「同（N 板）」或「低（N-1 板）」、首板组无「低」，锚点股自身走出的龙带「本股」标记；1440 与 390 无横向溢出、无外部资源依赖。只产出 HTML，不生成 CSV / Excel。
+严格按 `history-combo-derive` 的流程，以同一目标交易日运行 `~/.dsh/skills/history-combo-derive/pipeline/derive_v2.py --date <yyyyMMdd>`（**不传 `--out`**，让脚本按平台自动选择：Windows 平铺 `~/Desktop/临时文件/`，macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`；需要固定目录时才加 `--out`），生成 `历史组合_<YYYY-MM-DD>.html`，并留档到 `pipeline/output/` 同名文件（两边 hash 一致）。核对：锚点股 = 东财涨停池封至收盘且 `lbc∈1~3`（剔除北交所）的只数与页面统计卡一致；页面为首/二/三板三张三列表（今日锚点股 / 历史同身位日 / 走出 ≥5 连板的龙（身位·当日板位→最高连板，连板天数写在个股 tag 里））；锚点股名称与地域同行左右分列（间隔 12px）、概念 chip 间隔 6px，含封单比（封单额/成交额，梯队看板同源）与今日领涨概念前二；历史龙 tag 内标注所属地域与今日领涨概念前二，若该龙今日也在涨停池则追加「今日N板」红标；锚点股区块间有蓝色隔断行；每条龙身位只能是「同（N 板）」或「低（N-1 板）」、首板组无「低」，锚点股自身走出的龙带「本股」标记；1440 与 390 无横向溢出、无外部资源依赖。只产出 HTML，不生成 CSV / Excel。
 
 ### 6. 汇总检查
 
 - 五份主文件均存在，文件名中的日期一致。
-- 封板时间线、字母暗示、梯队看板、历史组合四项主文件与其原留档文件同名且 SHA-256 一致；寻龙看板单端输出，核对平台对应目录（Windows 桌面临时文件平铺 / macOS/Linux 日期归档）与文件名日期即可。
+- 封板时间线、字母暗示、梯队看板三项主文件与其原留档文件同名且 SHA-256 一致；寻龙看板与历史组合按平台核对目录（Windows 桌面临时文件平铺 / macOS/Linux `<年>/<N>月/<日>` 归档）与文件名日期，历史组合另核与其 `pipeline/output` 留档 hash 一致。
 - 各原 skill 的 Python、Excel、周期算法和浏览器验收均真实执行并通过；不得把历史基线当作本次验收结果。
 - 若某一项失败，不得声称“五项全部完成”。可继续完成不受影响的独立项，但不得复用其他日期的缓存冒充目标日数据；最终明确列出失败项、原因和已成功文件。
 

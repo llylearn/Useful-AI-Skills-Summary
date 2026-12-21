@@ -14,7 +14,8 @@ from pathlib import Path
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
-from build_seal_excel import DESKTOP, event_text, minute_columns, select_large_leaks, timeline_minute
+from build_seal_excel import (DESKTOP, code_similar_groups, event_text, minute_columns,
+                              select_large_leaks, timeline_minute)
 
 sys.stdout.reconfigure(encoding="utf-8")
 BASE = Path(__file__).resolve().parent
@@ -40,7 +41,7 @@ def main():
     with zipfile.ZipFile(local) as archive:
         assert archive.testzip() is None, "XLSX ZIP结构损坏"
     wb = load_workbook(local, data_only=False)
-    assert wb.sheetnames == ["封板时间线", "龙头联动", "地域分类", "口径说明"]
+    assert wb.sheetnames == ["封板时间线", "龙头联动", "地域分类", "相似代码", "口径说明"]
     ws = wb["封板时间线"]
     minutes = minute_columns()
     assert ws.freeze_panes == "D5"
@@ -219,10 +220,68 @@ def main():
         assert (rec.get("region") or "未知") == prov, f"{name} 地域分类省份错误：{prov}"
         assert rec["board"] == board, f"{name} 地域分类板位错误：{board}"
 
+    # 相似代码 第四张表：第 1 行为相似代码列（后三位数字排序后的三位数），
+    # 连板层级中蓝色行隔开、不同列用蓝色列隔开；只列 ≥2 只的相似代码，只含封至收盘。
+    cs = wb["相似代码"]
+    assert cs.freeze_panes == "B2", "相似代码表冻结窗格应为 B2"
+    assert cs.cell(1, 1).value == "连板＼相似代码", "相似代码表 A1 表头异常"
+    groups = code_similar_groups(records)
+    expect_keys = [key for key, _ in groups]
+    cols, keys = [], []
+    for col in range(2, cs.max_column + 1):
+        value = cs.cell(1, col).value
+        if value:
+            cols.append(col)
+            keys.append(str(value))
+    assert keys == expect_keys, f"相似代码列与口径不一致：{keys} != {expect_keys}"
+    assert cols == [2 + 2 * i for i in range(len(keys))] and cs.max_column == 2 * len(keys), \
+        "相似代码表列结构异常（应为数据列与蓝色分隔列交替）"
+    sep_cols = [c + 1 for c in cols[:-1]]
+    for col in sep_cols:
+        assert not cs.cell(1, col).value, "相似代码表分隔列不应有表头"
+    expect_at = {}
+    for key, members in groups:
+        for board in {x["board"] for x in members}:
+            expect_at[(key, board)] = [x["name"] for x in sorted(
+                (m for m in members if m["board"] == board), key=lambda x: x["code"])]
+    levels, seen, current = [], [], None
+    for row in range(2, cs.max_row + 1):
+        a = cs.cell(row, 1).value
+        if isinstance(a, str) and re.fullmatch(r"(首板|\d+板)", a):
+            current = 1 if a == "首板" else int(a[:-1])
+            levels.append(current)
+            for col in range(1, cs.max_column + 1):
+                assert str(cs.cell(row, col).fill.fgColor.rgb or "").endswith("4472C4"), \
+                    f"相似代码第{row}行应为整行中蓝色间隔行"
+            continue
+        if isinstance(a, str) and re.fullmatch(r"\d+只", a):
+            assert current is not None, f"相似代码第{row}行数据前缺中蓝色间隔行"
+            count = 0
+            for col, key in zip(cols, keys):
+                names = [x.strip() for x in str(cs.cell(row, col).value or "").split("\n") if x.strip()]
+                count += len(names)
+                assert names == expect_at.get((key, current), []), \
+                    f"相似代码第{row}行 {key} 列名单异常：{names}"
+                seen.extend((name, key, current) for name in names)
+            for col in sep_cols:
+                assert str(cs.cell(row, col).fill.fgColor.rgb or "").endswith("4472C4"), \
+                    f"相似代码第{row}行蓝色分隔列异常"
+            assert a == f"{count}只", f"相似代码第{row}行只数不一致：{a} != {count}只"
+    assert levels == sorted({x["board"] for _, members in groups for x in members}, reverse=True), \
+        f"相似代码连板层级不一致：{levels}"
+    assert len(seen) == sum(len(m) for _, m in groups), \
+        f"相似代码表股票数不一致：{len(seen)} != {sum(len(m) for _, m in groups)}"
+    assert len({x[0] for x in seen}) == len(seen), "相似代码表出现重复股票"
+    for name, key, board in seen:
+        rec = rec_by_name.get(name)
+        assert rec and rec["closed"], f"相似代码表出现未回封或未知股票：{name}"
+        assert rec["board"] == board, f"{name} 相似代码表板位错误：{board}"
+        assert "".join(sorted(rec["code"][-3:])) == key, f"{name} 相似代码列错误：{key}"
+
     notes = wb["口径说明"]
     notes_text = "\n".join(str(notes.cell(row, 2).value or "") for row in range(1, notes.max_row + 1))
     for phrase in ("未回封", "严格大于10000手", "固定窗口", "约3秒聚合逐笔", "不是交易所委托队列",
-                   "龙头联动", "翻绿", "跌停", "地域", "省级"):
+                   "龙头联动", "翻绿", "跌停", "地域", "省级", "排序后的三位数"):
         assert phrase in notes_text, f"口径说明缺少：{phrase}"
 
     digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
@@ -234,7 +293,9 @@ def main():
     print(f"事件 {sum(event_counts.values())}：{dict(event_counts)}；zbc口径差异 {len(mismatch)} 只")
     print(f"龙头联动：今日龙头 {linkage.get('top')}｜联动表 {linkage.get('tables')} 张｜"
           f"老龙 {linkage.get('dragons')}｜历史高标 {linkage.get('hist')} 翻红 {linkage.get('anchor')}")
-    print(f"工作表、逐股事件、10分钟最大漏单、分钟矩阵、龙头联动、地域分类、ZIP结构与双端hash均一致")
+    print(f"相似代码：{len(groups)} 列（覆盖 {sum(len(m) for _, m in groups)} 只封至收盘涨停股），"
+          f"连板层级 {levels}")
+    print(f"工作表、逐股事件、10分钟最大漏单、分钟矩阵、龙头联动、地域分类、相似代码、ZIP结构与双端hash均一致")
     print(f"SHA256 {digest(local)}")
 
 

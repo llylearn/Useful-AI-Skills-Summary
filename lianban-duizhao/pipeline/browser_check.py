@@ -143,6 +143,20 @@ def main():
         assert ev(ws, "document.getElementById('m-zbc').textContent").endswith(" 次")
         ev(ws, "document.getElementById('stockModalClose').click()")
 
+        concept_card = max(cards, key=lambda c: len(c.get("concepts_all") or []))
+        if concept_card.get("concepts_all"):
+            key = f'cur_{concept_card["code"]}'
+            ev(ws, f"document.querySelector('[data-key=\"{key}\"]').click()")
+            time.sleep(0.2)
+            n_all = len(concept_card["concepts_all"])
+            assert not ev(ws, "document.getElementById('m-concept-block').hidden"), "弹窗领涨概念区块未显示"
+            assert ev(ws, "document.querySelectorAll('#m-concepts .concept-chip').length") == n_all, "弹窗领涨概念不是全量"
+            assert ev(ws, "document.getElementById('m-concept-n').textContent") == f"{n_all} 个"
+            assert ev(ws, "document.querySelectorAll('#m-concepts .concept-chip.top').length") == min(2, n_all)
+            assert ev(ws, "document.querySelectorAll('#m-tags .m-tag:not(.old):not(.guide):not(.second):not(.industry)').length") == 0, "弹窗标签行不应再只放前二概念"
+            print(f"弹窗领涨概念全量通过（{concept_card['name']}：{n_all} 个，前二高亮）✓")
+            ev(ws, "document.getElementById('stockModalClose').click()")
+
         if n_old:
             ev(ws, "document.querySelector('.c-card.old-dragon').click()")
             time.sleep(0.2)

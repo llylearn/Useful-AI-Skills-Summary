@@ -21,6 +21,7 @@ EXPECTED = {
     "fupan-a-share",
     "xunlong-kanban",
     "zt-timeline-excel",
+    "concept-suppress",
 }
 REQUIRED = {
     "dsh-tui-guide": ["configuration.md", "user-guide.md"],
@@ -57,6 +58,9 @@ REQUIRED = {
     "letter-hint": [
         "使用说明.md", "pipeline/letter_hint.py", "pipeline/check_letter_browser.py",
         "pipeline/requirements.txt", "examples/字母暗示_2026-12-02.html",
+    ],
+    "concept-suppress": [
+        "pipeline/concept_suppress.py", "pipeline/check_concept_browser.py",
     ],
 }
 TEXT_SUFFIXES = {".md", ".py", ".txt", ".ps1", ".html"}

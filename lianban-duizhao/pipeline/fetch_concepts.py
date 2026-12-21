@@ -13,6 +13,7 @@
 输出 {"_date":..., "_src":"em"|"kpl", "targets":{code:{industry,region,concepts}}}
 """
 import requests, json, re, sys, time, gzip, uuid
+from collections import Counter
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -113,18 +114,40 @@ def concept_boards(code):
 
 
 def board_gains(board_codes):
-    """push2his ulist 批量查 90.BKxxxx 当日涨幅(f3,放大 100 倍),返回 {code: f3}。"""
+    """push2his ulist 批量查 90.BKxxxx 当日涨幅(f3,放大 100 倍),返回 {code: f3}。
+    ulist 断连时逐板块退回 push2his stock/get 的 f170(同为放大 100 倍的同源字段)。"""
     gains, codes = {}, [c for c in board_codes if c]
     for i in range(0, len(codes), 80):
         chunk = codes[i:i + 80]
         secids = ",".join("90.BK" + c.zfill(4) for c in chunk)
-        r = _get(ULIST, {"secids": secids, "fields": "f12,f14,f3"}, tries=3)
+        r = _get(ULIST, {"secids": secids, "fields": "f12,f14,f3"}, tries=2)
         if r is None:
+            if not gains:
+                break
             continue
         for d in ((r.json().get("data") or {}).get("diff") or []):
             if d.get("f3") is not None and d.get("f12"):
-                gains[d["f12"].replace("BK", "")] = d["f3"]
+                gains[str(int(d["f12"].replace("BK", "")))] = d["f3"]
         time.sleep(0.2)
+    missing = [c for c in codes if str(int(c)) not in gains]
+    if missing:
+        probe = _get("https://push2his.eastmoney.com/api/qt/stock/get",
+                     {"secid": "90.BK" + missing[0].zfill(4), "fields": "f57,f58,f170"}, tries=1)
+        if probe is None:
+            print(f"  ulist 与 push2his 板块涨幅接口均不可用,{len(missing)} 个板块涨幅缺失,改按今日同概念涨停家数排序")
+            return gains
+        print(f"  ulist 板块涨幅缺 {len(missing)} 个,改用 push2his stock/get f170 逐板块补齐")
+        for c in missing:
+            try:
+                r = _get("https://push2his.eastmoney.com/api/qt/stock/get",
+                         {"secid": "90.BK" + c.zfill(4), "fields": "f57,f58,f170"}, tries=2)
+                if r is not None:
+                    v = (r.json().get("data") or {}).get("f170")
+                    if v is not None:
+                        gains[str(int(c))] = v
+            except Exception:
+                pass
+            time.sleep(0.05)
     return gains
 
 
@@ -161,6 +184,117 @@ def all_concept_boards():
         pn += 1
         time.sleep(0.25)
     return boards
+
+THS_CONCEPT_URL = "http://basic.10jqka.com.cn/{code}/concept.html"
+DZH_CONCEPT_URL = "http://mnews.gw.com.cn/wap/data/ipad/stock/{ex}/{last2}/{code}/f10/gntc.json"
+CONCEPT_ALIAS = {"华为鸿蒙": "鸿蒙", "DRG": "DRG/DIP", "阿里": "阿里巴巴", "操作系统": "国产操作系统",
+                 "央企改革": "央国企改革", "央企国企改革": "央国企改革", "AI应用(智能体)": "AI智能体"}
+
+
+def normalize_concept(name):
+    """概念名归一：全角括号转半角、去掉末尾「概念」、常见别名合并（用于跨源去重）。"""
+    s = str(name or "").strip().replace("（", "(").replace("）", ")")
+    if s.endswith("概念") and len(s) > 2:
+        s = s[:-2]
+    return CONCEPT_ALIAS.get(s, s)
+
+
+def concepts_from_ths(code):
+    """同花顺 F10 概念题材（basic.10jqka.com.cn 概念页 gnName 列表）。"""
+    try:
+        r = SESSION.get(THS_CONCEPT_URL.format(code=code),
+                        headers={"Referer": "http://basic.10jqka.com.cn/"}, timeout=15)
+        if r.status_code != 200:
+            return []
+        r.encoding = "gbk"
+        return re.findall(r'class="gnName"[^>]*>\s*([^<]+?)\s*<', r.text)
+    except Exception:
+        return []
+
+
+def concepts_from_dzh(code):
+    """大智慧概念板块（mnews.gw.com.cn 静态 gntc.json，bkcode 993xxx/994xxx 为概念板块）。"""
+    ex = "SH" if code[0] in "69" else "SZ"
+    url = DZH_CONCEPT_URL.format(ex=ex, last2=code[-2:], code=code)
+    try:
+        r = SESSION.get(url, headers={"Referer": "http://mnews.dzh.com.cn/"}, timeout=15)
+        if r.status_code != 200:
+            return []
+        bl = (r.json().get("data") or {}).get("bklist") or []
+        return [b.get("bkname") for b in bl
+                if str(b.get("bkcode", "")).startswith(("993", "994")) and b.get("bkname")]
+    except Exception:
+        return []
+
+
+def concepts_extra_sources(codes):
+    """同花顺概念题材 + 大智慧概念板块（合并、归一化去重、剔除元板块），返回 {code: [概念名...]}。"""
+    out = {}
+    for i, code in enumerate(codes):
+        seen, seen_base, res = set(), set(), []
+        for nm in concepts_from_ths(code) + concepts_from_dzh(code):
+            norm = normalize_concept(nm)
+            base = re.sub(r"\(.*?\)$", "", norm)
+            if not norm or META.search(norm) or norm in seen or norm in seen_base \
+                    or (base != norm and base in seen):
+                continue
+            seen.add(norm)
+            seen_base.add(base)
+            res.append(norm)
+        out[code] = res
+        if (i + 1) % 20 == 0:
+            print(f"  同花顺+大智慧概念已取 {i+1}/{len(codes)} 只")
+        time.sleep(0.15)
+    return out
+
+
+def concepts_all_from_emweb(cur_codes, targets, extras=None):
+    """当前侧全量领涨概念（弹窗用）：东财 F10 所属概念板块 + 同花顺概念题材 + 大智慧概念板块，
+    合并去重（名称归一）后写入 targets[code]["concepts_all"]，不做前二截断。
+    排序：卡片前二（concepts）在前；其余按今日同概念涨停家数降序，同家数时东财概念在前；
+    涨幅接口可用时东财概念按当日板块涨幅降序。"""
+    by_code = {}
+    for i, code in enumerate(cur_codes):
+        bs = concept_boards(code)
+        if bs:
+            by_code[code] = bs
+        if (i + 1) % 20 == 0:
+            print(f"  全量概念 F10 已取 {i+1}/{len(cur_codes)} 只,命中 {len(by_code)} 只")
+        time.sleep(0.15)
+    all_bc = {bc for bs in by_code.values() for bc, _ in bs}
+    gains = board_gains(all_bc)
+    em_counts = Counter(bc for bs in by_code.values() for bc, _ in bs)
+    extras = extras or {}
+    merged = {}
+    for code in cur_codes:
+        bs = by_code.get(code) or []
+        top = [normalize_concept(nm) for nm in ((targets.get(code) or {}).get("concepts") or [])]
+        if gains:
+            ranked = sorted(bs, key=lambda x: (-(gains.get(str(int(x[0])), -99999)),
+                                               -em_counts.get(x[0], 0), x[1]))
+        else:
+            ranked = sorted(bs, key=lambda x: (-em_counts.get(x[0], 0), x[1]))
+        names = [normalize_concept(nm) for _, nm in ranked]
+        seen = {normalize_concept(nm) for nm in names + top}
+        seen_base = {re.sub(r"\(.*?\)$", "", normalize_concept(nm)) for nm in names + top}
+        rest = [nm for nm in names if nm not in top]
+        for nm in extras.get(code, []):
+            norm = normalize_concept(nm)
+            base = re.sub(r"\(.*?\)$", "", norm)
+            if norm in seen or norm in seen_base or (base != norm and base in seen):
+                continue
+            seen.add(norm)
+            seen_base.add(base)
+            rest.append(norm)
+        merged[code] = (top, rest)
+    name_counts = Counter(nm for top, rest in merged.values() for nm in top + rest)
+    for code, (top, rest) in merged.items():
+        ordered_rest = sorted(rest, key=lambda nm: -name_counts.get(nm, 0))   # 稳定排序：同家数时东财在前
+        targets.setdefault(code, {"industry": "", "region": "", "concepts": []})
+        targets[code]["concepts"] = top
+        targets[code]["concepts_all"] = top + ordered_rest
+    return len(by_code), len(all_bc), len(gains)
+
 
 def profile_of(code):
     """一次请求同时补行业 f127 和地域 f128;地域去掉展示冗余的「板块」。"""
@@ -249,6 +383,14 @@ def main():
             if not targets[code]["concepts"]:
                 targets[code]["concepts"] = tags
         print(f"开盘啦概念回填 {len(got)}/{len(cur_codes)}")
+
+    # 弹窗领涨概念全量：东财 F10 所属概念 + 同花顺概念题材 + 大智慧概念板块合并去重
+    # （卡片仍只用前二，见 targets[code]["concepts"]）。
+    extras = concepts_extra_sources(cur_codes)
+    n_all, n_bc_all, n_gain_all = concepts_all_from_emweb(cur_codes, targets, extras)
+    print(f"全量概念：{n_all}/{len(cur_codes)} 只命中 / 东财板块 {n_bc_all} 个 / 取到涨幅 {n_gain_all} 个"
+          + ("（按当日涨幅排序）" if n_gain_all else "（涨幅接口限流，按今日同概念涨停家数排序）")
+          + f"；同花顺+大智慧补充源覆盖 {sum(1 for c in cur_codes if extras.get(c))} 只")
 
     save(date, src, targets)
     miss_profile = [c for c, v in targets.items() if not v["industry"] or not v["region"]]

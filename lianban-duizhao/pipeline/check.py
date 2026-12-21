@@ -68,6 +68,16 @@ def main():
         assert modal["wins"] == wins and modal["losses"] == losses
         assert card["wins_n"] == len(wins) == modal["wins_n"]
         assert card["losses_n"] == len(losses) == modal["losses_n"]
+        concepts_all = card.get("concepts_all") or []
+        assert modal.get("concepts_all") == concepts_all, f'{card["name"]} 弹窗全量概念与 section_data 不一致'
+        em_concepts = set((extra.get("targets", {}).get(card["code"]) or {}).get("concepts") or [])
+        assert em_concepts <= set(concepts_all), f'{card["name"]} 东财概念未全部并入全量概念'
+        if concepts_all:
+            assert set(card["tags"][:2]) <= set(concepts_all), f'{card["name"]} 前二概念不在全量概念内'
+        else:
+            assert card.get("tag_src") == "industry", f'{card["name"]} 无全量概念时应为行业兜底'
+        assert len(concepts_all) == len(set(concepts_all)), f'{card["name"]} 全量概念有重复'
+        assert all(isinstance(t, str) and t for t in concepts_all), f'{card["name"]} 全量概念含空值'
         summary = (f'<div class="rival-summary" title="同日首板且双方至少二板，先断板者输；同日断板不计输赢">'
                    f'<span class="wl-win">赢 {len(wins)} 次</span>'
                    f'<span class="wl-loss">输 {len(losses)} 次</span></div>')
@@ -168,7 +178,14 @@ def main():
     if data["cur_date"] == "2026-12-04":
         wx = next(c for c in cards if c["name"] == "万向德农")
         assert any(r["leader"]["name"] == "海鸥住工" for r in wx["dragon_second"]), "万向德农应标记海鸥住工龙二关系"
+    anchor = next((c for c in cards if c["code"] == "002368"), None)
+    if anchor:
+        assert {"网约车", "无人驾驶"} <= set(anchor.get("concepts_all") or []), \
+            "太极股份全量概念缺 网约车/无人驾驶"
     assert page.count('class="seal"') == n_cards
+    assert page.count('id="m-concept-block"') == 1 and 'id="m-concepts"' in page, "弹窗缺少全量领涨概念区块"
+    assert 'id="m-concept-block" hidden' in page, "弹窗领涨概念区块应默认隐藏"
+    assert sum(len(c.get("concepts_all") or []) for c in cards) >= sum(len(c["tags"]) for c in cards)
     assert page.count('class="seal-line"') == n_cards * 3
     assert 'class="tag tag-industry"' not in page, "行业只应在弹窗，不应进入卡片"
     assert extra.get("_date") == data["cur_date"], "概念/地域缓存日期不是今日"
