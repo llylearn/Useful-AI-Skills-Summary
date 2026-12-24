@@ -30,6 +30,7 @@ REQUIRED = {
     "weekly-report": ["使用说明.md"],
     "history-combo-derive": [
         "使用说明.md", "pipeline/derive_v2.py", "pipeline/derive.py",
+        "pipeline/browser_check_v2.py",
         "pipeline/report_html.py", "pipeline/requirements.txt",
         "pipeline/data/day_20261111.json", "pipeline/data/em_20261111.json",
         "examples/历史组合_2026-12-11.html",

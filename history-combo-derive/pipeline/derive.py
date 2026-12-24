@@ -33,7 +33,7 @@ DATA = os.environ.get("ZT_DATA_DIR", os.path.join(BASE, "data"))
 DEFAULT_OUT = os.path.expanduser(os.environ.get("DESKTOP_DIR", "~/桌面/临时文件"))
 
 EM_URL = ("https://push2ex.eastmoney.com/getTopicZTPool?ut=7eea3edcaed734bea9cbfc24409ed989"
-          "&dpt=wz.ztzt&Pageindex=0&pagesize=300&sort=fbt%3Aasc&date={d}")
+          "&dpt=wz.ztzt&Pageindex={page}&pagesize=300&sort=fbt%3Aasc&date={d}")
 THS_POOL = ("http://data.10jqka.com.cn/dataapi/limit_up/limit_up_pool?page={p}&limit=200"
             "&field=199112,10,9001,330323,330324,330325,9002,330329,133971,133970,1968584,3475914,9003,9004"
             "&filter=HS,GEM2STAR&order_field=330324&order_type=0&date={d}&_={t}")
@@ -63,12 +63,31 @@ def _get_json(url, timeout=20, tries=3):
 
 
 def fetch_em(date):
-    j = _get_json(EM_URL.format(d=date))
-    if not j or not j.get("data"):
+    # Pageindex 从 0 开始；tc 是完整涨停池只数，单页 300 只可能截断。
+    by_code = {}
+    page = 0
+    while True:
+        j = _get_json(EM_URL.format(d=date, page=page))
+        if not j or not j.get("data"):
+            return None
+        data = j["data"]
+        if int(data.get("qdate") or 0) != int(date):
+            return None
+        batch = data.get("pool") or []
+        total = int(data.get("tc") or 0)
+        before = len(by_code)
+        for x in batch:
+            by_code[str(x.get("c") or "")] = x
+        if not batch or (total and len(by_code) >= total):
+            break
+        if len(by_code) == before:
+            return None
+        page += 1
+        time.sleep(0.15)
+    pool = list(by_code.values())
+    if total and len(pool) != total:
         return None
-    if int(j["data"].get("qdate") or 0) != int(date):
-        return None
-    return j["data"].get("pool") or []
+    return pool
 
 
 def fetch_ths(date):
@@ -105,11 +124,11 @@ def ensure_data(target, no_fetch=False, back_days=400):
     em_path = os.path.join(DATA, "em_%s.json" % target)
     day_path = os.path.join(DATA, "day_%s.json" % target)
     if not no_fetch:
-        if not os.path.exists(em_path):
-            pool = fetch_em(target)
-            if pool:
-                json.dump({"date": target, "pool": pool}, open(em_path, "w", encoding="utf-8"),
-                          ensure_ascii=False)
+        # 当日池可能随收盘封单变化；联网重跑时刷新，历史日期则由 qdate 校验拦截。
+        pool = fetch_em(target)
+        if pool:
+            json.dump({"date": target, "pool": pool}, open(em_path, "w", encoding="utf-8"),
+                      ensure_ascii=False)
         if not os.path.exists(day_path):
             day = fetch_ths(target)
             if day:
@@ -678,15 +697,16 @@ def main():
     recs_by_date = {j["date"]: ths_recs(j) for j in days}
     dates = [j["date"] for j in days]
 
-    if target not in recs_by_date:
-        if not em:
-            raise SystemExit("目标日既无同花顺池也无东财池：%s" % target)
-        recs_by_date[target] = em_recs(em)
-        dates.append(target)
-        dates.sort()
-    elif em:
-        # 用东财补齐行业；同花顺已有高度/封板时间则不覆盖
-        pass
+    if em:
+        # 当前日以东财涨停池及 lbc 为准，避免不同供应商的股票覆盖差异改变“今日首板”口径；
+        # 同花顺仅提供历史池。北交所不在本报告的 HS,GEM2STAR 统计范围内。
+        recs_by_date[target] = [r for r in em_recs(em)
+                                if not str(r["code"]).startswith(("8", "4", "920"))]
+        if target not in dates:
+            dates.append(target)
+            dates.sort()
+    elif target not in recs_by_date:
+        raise SystemExit("目标日既无同花顺池也无东财池：%s" % target)
 
     R = analyze(recs_by_date, dates, target, ind_map)
     R["all_target"] = recs_by_date[target]

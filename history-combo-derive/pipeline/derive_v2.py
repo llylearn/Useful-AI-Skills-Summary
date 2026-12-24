@@ -352,10 +352,10 @@ tr:nth-child(even) td{background:#fafbfd}
 .dr.self{outline:2px solid #f59e0b}
 .dr i{font-style:normal;font-size:10.5px;color:#9aa6b6;font-weight:400}
 .dr .tb{display:inline-block;background:#dc2626;color:#fff;border-radius:4px;padding:0 5px;margin-left:5px;font-size:10px;font-weight:700;font-style:normal;white-space:nowrap}
-.sep td{background:#4472C4;height:9px;padding:0;border:none}
+table tr.sep td{background:#4472C4;height:9px;padding:0;border:none}
 .none{color:var(--mut)}
 .foot{color:var(--mut);font-size:11px;margin-top:16px;line-height:1.8}
-@media (max-width:640px){body{padding:10px}.stats{gap:6px}.stat{min-width:90px;padding:6px 10px}}
+@media (max-width:640px){body{padding:10px}.stats{gap:6px}.stat{min-width:90px;padding:6px 10px}table{table-layout:fixed}th.c1{width:29%}th.c2{width:26%}th.c3{width:45%}td{overflow-wrap:anywhere}.date{white-space:normal}.dr{max-width:100%;white-space:normal;overflow-wrap:anywhere}.dr i{overflow-wrap:anywhere}}
 """
 
 SEC_TITLE = {1: "一、首板组（今日首板票）", 2: "二、二板组（今日二板票）", 3: "三、三板组（今日三板票）"}

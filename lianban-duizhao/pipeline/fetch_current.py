@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-CUR_DATE = "2026-12-04"
+CUR_DATE = "2026-12-24"
 BASE = Path(__file__).resolve().parent
 
 def is_bj(code):
@@ -18,7 +18,7 @@ def fmt_fbt(v):
     return f"{s[:2]}:{s[2:4]}"
 
 def fmt_hms(v):
-    """东财 HHMMSS 整数转为 HH:MM:SS；缺失时保留空值。"""
+    """东财 HHMMSS 整数转 HH:MM:SS；缺失时保留空串"""
     if not v:
         return ""
     s = f"{int(v):06d}"
@@ -31,6 +31,14 @@ def high_days_text(lb, days, ct):
         return f"{ct}连板"
     return f"{days}天{ct}板"
 
+def is_suspended(p):
+    """停牌股：全天无成交（成交额 0）且没有首封时间。东财涨停池会保留其停牌前的旧记录。"""
+    try:
+        amount = float(p.get("amount") or 0)
+    except (TypeError, ValueError):
+        amount = 0
+    return amount == 0 and not (p.get("fbt") or 0)
+
 def main():
     date_arg = CUR_DATE.replace("-", "")
     url = "https://push2ex.eastmoney.com/getTopicZTPool"
@@ -41,10 +49,14 @@ def main():
     data = j.get("data") or {}
     qdate = str(data.get("qdate") or "")
     if qdate != date_arg:
-        raise SystemExit(f"qdate={qdate} != 请求日 {date_arg},当天可能非交易日或数据未出")
+        raise SystemExit(f"qdate={qdate} != 请求日{date_arg},当天可能非交易日或数据缺失")
     pool = data.get("pool") or []
     stocks = []
+    suspended = []
     for p in pool:
+        if is_suspended(p):
+            suspended.append({"code": p["c"], "name": p["n"], "lb": int(p.get("lbc") or 1)})
+            continue
         lb = int(p.get("lbc") or 1)
         zt = p.get("zttj") or {}
         stocks.append({
@@ -58,10 +70,12 @@ def main():
             "high_days": high_days_text(lb, zt.get("days", lb), zt.get("ct", lb)),
             "bj": is_bj(p["c"]),
         })
-    out = {"date": CUR_DATE, "total": len(stocks), "stocks": stocks}
+    out = {"date": CUR_DATE, "total": len(stocks), "stocks": stocks, "suspended": suspended}
     (BASE / "current_pool.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), "utf-8")
     n_bj = sum(1 for s in stocks if s["bj"])
-    print(f"当前池 {len(stocks)} 只(北交所 {n_bj} 只),最高 {max(s['lb'] for s in stocks)} 板")
+    print(f"当前池 {len(stocks)} 只,北交所 {n_bj} 只,最高 {max(s['lb'] for s in stocks)} 板")
+    if suspended:
+        print("剔除停牌股 %d 只：%s" % (len(suspended), "、".join(f"{x['code']} {x['name']}" for x in suspended)))
 
 if __name__ == "__main__":
     main()

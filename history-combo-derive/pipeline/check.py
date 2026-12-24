@@ -31,8 +31,10 @@ def main():
     recs = {day["date"]: derive.ths_recs(day) for day in days}
     dates = [day["date"] for day in days]
     ind_map = {x.get("c"): x.get("hybk") for x in em.get("pool", []) if x.get("hybk")}
-    if target not in recs:
-        recs[target] = derive.em_recs(em)
+    # 与生成端一致：当前日固定采用东财 lbc，同花顺只提供历史池，且剔除北交所。
+    recs[target] = [r for r in derive.em_recs(em)
+                    if not str(r["code"]).startswith(("8", "4", "920"))]
+    if target not in dates:
         dates.append(target)
         dates.sort()
 

@@ -8,8 +8,8 @@ from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8")
 
 START = "2024-01-01"
-END = "2026-12-03"          # 当前日(2026-12-04)扫到前一交易日
-CUR_DATE = "2026-12-04"
+END = "2026-12-23"          # 当前日(2026-12-24)扫到前一交易日
+CUR_DATE = "2026-12-24"
 
 BASE = Path(__file__).resolve().parent
 HIST_F = BASE / "kaipan_history.json"

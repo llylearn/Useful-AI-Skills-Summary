@@ -98,6 +98,15 @@ def fetch_pool(endpoint, date):
     return data.get("pool") or []
 
 
+def is_suspended(item):
+    """停牌股：全天无成交（成交额 0）且没有首封时间。东财涨停池会保留其停牌前的旧记录。"""
+    try:
+        amount = float(item.get("amount") or 0)
+    except (TypeError, ValueError):
+        amount = 0
+    return amount == 0 and not (item.get("fbt") or 0)
+
+
 def load_pools(date, no_fetch=False):
     DATA.mkdir(parents=True, exist_ok=True)
     cache = DATA / f"pools_{date}.json"
@@ -107,6 +116,14 @@ def load_pools(date, no_fetch=False):
         raw = {"date": date, "zt": fetch_pool("getTopicZTPool", date),
                "zb": fetch_pool("getTopicZBPool", date)}
         cache.write_text(json.dumps(raw, ensure_ascii=False), "utf-8")
+    # 停牌股（全天无成交）剔除：东财两池会保留其停牌前的旧涨停记录，不是今日天梯成员。
+    suspended = [x for x in list(raw["zt"]) + list(raw["zb"]) if is_suspended(x)]
+    if suspended:
+        raw["zt"] = [x for x in raw["zt"] if not is_suspended(x)]
+        raw["zb"] = [x for x in raw["zb"] if not is_suspended(x)]
+        raw["suspended"] = [{"code": x["c"], "name": x["n"], "lbc": x.get("lbc")} for x in suspended]
+        print("剔除停牌股 %d 只：%s" % (
+            len(suspended), "、".join(f"{x['c']} {x['n']}" for x in suspended)), flush=True)
     # 两池若因刷新瞬间出现重叠，以收盘涨停池为准。
     stocks = {}
     for source, key in (("ZB", "zb"), ("ZT", "zt")):
@@ -873,6 +890,7 @@ def create_workbook(records, date_iso, pool_counts, output_path, linkage=None):
     note_rows = [
         ("项目", "说明"),
         ("股票范围", f"东财 getTopicZTPool（封至收盘 {pool_counts['sealed']} 只）+ getTopicZBPool（未回封 {pool_counts['failed']} 只），按代码合并去重，共 {len(records)} 只。盘中触板但收盘未封住的股票已纳入。"),
+        ("停牌剔除", "东财两池中全天无成交（成交额 0 且无首封时间）的停牌股不进入今日连板天梯与时间线（东财池会保留其停牌前的旧涨停记录）" + ("：" + "、".join(f"{x['code']} {x['name']}" for x in pool_counts.get("suspended", [])) if pool_counts.get("suspended") else "") + "。"),
         ("连板分区", "封至收盘股票采用东财 lbc。未回封股票按今日冲击板位：开盘啦前一交易日 lb+1；昨日未涨停则归入首板区。"),
         ("上板/炸板", "采用分时分钟末价格确认：分钟末等于涨停价且上一分钟未封，记上板；分钟末低于涨停价且上一分钟封板，记炸板。腾讯分时优先，腾讯WAF/限流时用同花顺分时，仍失败用东财trends2；各股实际来源见事件数据缓存 events_YYYYMMDD.json。分钟内瞬时触及涨停但分钟末回落，不记上板/炸板。09:25集合竞价封板保留东财fbt节点。"),
         ("分钟未确认触板", "炸板池中仅分钟内瞬时触价、没有任何分钟末涨停记录的股票仍保留个股行，但不生成上板/炸板动作，因此该行可能为空。"),
@@ -944,7 +962,8 @@ def main():
 
     records.sort(key=lambda x: (-x["board"], not x["closed"], x["code"]))
     sealed_n = sum(x["closed"] for x in records)
-    counts = {"sealed": sealed_n, "failed": len(records) - sealed_n}
+    counts = {"sealed": sealed_n, "failed": len(records) - sealed_n,
+              "suspended": pools.get("suspended") or []}
 
     # 地域分类：省级地域缓存优先、缺则补抓（静态数据，不受 --no-fetch 限制）。
     regions = load_regions([x["code"] for x in records], args.date)

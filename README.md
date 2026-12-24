@@ -1,6 +1,6 @@
 # Useful AI Skills Summary
 
-整理日期：2026-11-11（2026-12-21 更新）。此包汇总当前使用的 **13 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
+整理日期：2026-11-11（2026-12-24 更新）。此包汇总当前使用的 **13 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
 
 ## 技能总览
 
@@ -14,11 +14,20 @@
 | `history-combo-derive` | **“历史组合”“组合看板”**，以今日首/二/三板为锚点，找近两年同身位历史日与走出 ≥5 连板的龙 | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json` 与当日 `section_data.json` |
 | `lianban-duizhao` | 技能 id 为 **`tidui-kanban`**；“梯队看板”“今日梯队”，只保留今日梯队，含老龙/指引/龙二及周期弹窗 | Python 3.8+、requests、websocket-client、chardet、openpyxl；最新数据需网络，验收需 Chrome |
 | `letter-hint` | “字母暗示”“名称暗示”，封板与炸板股按拼音首字母和两字母组合归类，炸板默认隐藏、可切换显示 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
-| `fupan-a-share` | **“复盘A股”**，串行生成封板时间线 Excel、字母暗示 HTML、梯队看板 HTML、寻龙看板 HTML、历史组合（组合看板）HTML | 编排技能；依赖 `seal-timeline`、`letter-hint`、`tidui-kanban`、`xunlong-kanban`、`history-combo-derive` |
+| `fupan-a-share` | **“复盘A股”**，串行生成封板时间线 Excel，以及字母暗示、梯队看板、寻龙看板、历史组合（组合看板）、概念压制五份 HTML | 编排技能；依赖 `seal-timeline`、`letter-hint`、`tidui-kanban`、`xunlong-kanban`、`history-combo-derive`、`concept-suppress` |
 | `xunlong-kanban` | **“寻龙看板”**，主板非 ST、首板后横盘、自身 250 日低位，输出单文件 HTML | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json`；最新数据需网络 |
 | `seal-timeline` | **“封板时间线”**，分钟末确认的触板 Excel，五表含「龙头联动」「地域分类」「相似代码」；老龙为九阳股份、东方海洋 | Python 3.8+、requests、openpyxl；实时数据需网络 |
 | `zt-timeline-excel` | **“更新封板时间线”**，Hermes cron 版涨停/炸板/漏单分钟矩阵与龙头联动 | Python 3.8+、openpyxl；实时数据需网络 |
 | `concept-suppress` | **“概念压制”**，按当天连板天梯的「最全概念」分列（同概念 ≥2 只才保留，1 只剔除），样式参考字母暗示 | Python 3.8+、websocket-client（仅浏览器验收）；依赖 `tidui-kanban` 的 `section_data.json` 与 `stock_extra.json` |
+
+### 2026-12-24 更新
+
+- **“复盘A股”升级为六件套**：`concept-suppress`（概念压制）正式并入第 6 项，与封板时间线、字母暗示、梯队看板、寻龙看板、历史组合使用同一个目标交易日；执行顺序固定为 封板时间线 → 字母暗示 → 梯队看板 → 寻龙看板 → 历史组合 → 概念压制。`fupan-a-share` 的 `SKILL.md`、`README.md`、`使用说明.md` 全部同步，并修正历史组合验收口径。
+- **`xunlong-kanban` 升级至 0.14.0**：新增「启动」Tab（今日涨停的同批单板股，板后无需至少 5 日）；个股弹窗新增「全部概念」（东财 F10 + 同花顺 + 大智慧三源合并归一）与「最新季度总结」；“未破中位”口径改为中位价 =（涨停日开盘 + 收盘）÷ 2，且涨停后至目标日收盘价与开盘价均不得低于中位价；历史回补时 K 线自动截断到目标日；输出按平台分流。同步 `SKILL.md`、`README.md`、`CHANGELOG.md`、`pipeline/xunlong.py`。
+- **`history-combo-derive`**：同步 `pipeline/derive_v2.py`（移动端表格与蓝色隔断行样式修复）、`pipeline/derive.py`、`pipeline/check.py`（当前日固定取东财 `lbc` 并剔除北交所）；新增 `pipeline/browser_check_v2.py` 浏览器验收脚本。
+- **`lianban-duizhao`（梯队看板 / 封板时间线共用流水线）**：同步 `build_seal_excel.py` 的停牌股剔除逻辑与 `fetch_current.py` 的停牌股剔除、`total` 口径；`fetch_kaipan.py` / `fetch_current.py` / `compare_section.py` 的日期配置更新为当前快照 2026-12-24（`END` 为前一交易日 2026-12-23）。
+- **`concept-suppress`** 的 `SKILL.md` 同步“复盘A股第 6 项”的编排说明。
+- 重新生成 `SHA256SUMS` 并运行 `verify_package.py` 通过。
 
 ### 2026-12-21 更新
 
@@ -34,7 +43,7 @@
   - 前端：`compare_section.py` 输出 `concepts_all`（东财概念为空时 `tags` 也回退到它）、`build.py` 写入 `DETAIL`、`template.html` 新增「领涨概念（全量）N 个」区块（chip 可滚动、前二描边高亮、无概念隐藏），弹窗标签行不再只放前二概念。
   - 验收：`check.py` 增加全量概念一致性/超集/无重复/区块默认隐藏 + 太极股份「网约车、无人驾驶」锚点；`browser_check.py` 增加 chip 数 = payload、前二高亮、标签行不再放前二概念。12-21 基线：86 只、530 个唯一概念、全量 2317 条（此前仅东财约 1017 条）。
 - **新增 `concept-suppress`（概念压制）技能**：按当天连板天梯的「最全概念」分列，**同一概念 ≥2 只股票才保留、只有 1 只的概念整列剔除**；列头 `概念 · N 只 · 最高 X板`，列内按连板天数分组（高板在上）、组内按封单比降序；弹窗展示该股全部概念（chip 标「N 只」，≥2 只高亮）。输出 `概念压制_<YYYY-MM-DD>.html`（Windows 平铺 `~/Desktop/临时文件`，留档本技能 `pipeline/`），样式参考字母暗示。含 `check_concept_browser.py` 浏览器验收。12-21 基线：天梯 86 只、概念 530 个 → 保留 **333 列**、剔除单只概念 197 个、覆盖 86/86，最大列「人工智能」46 只。
-- `fupan-a-share` 同步：封板时间线按五表执行（含「相似代码」）；梯队看板弹窗为全量概念；**概念压制不在五件套固定产出内**，用户单独要求时按 `concept-suppress` 执行，不改变五件套的文件名与数量。
+- `fupan-a-share` 同步：封板时间线按五表执行（含「相似代码」）；梯队看板弹窗为全量概念；当时概念压制作为可选产出，**2026-12-24 起已并入复盘A股第 6 项**。
 
 ### 2026-12-16 更新
 
@@ -88,7 +97,7 @@
 - 页面只保留今日梯队；新增至少 5 板老龙、三类指引、逐日低一个身位的龙二，以及双方周期弹窗。
 - 地域与股名同行右对齐；老龙/指引/龙二共用固定标签行，空标签也保留；全部卡片尺寸统一。
 - 新增 `leader_cycles.py`、11 项算法测试和 `examples/梯队看板_2026-12-04.html`。
-- 新增 `fupan-a-share` 编排技能。**注意：`seal-timeline` 子技能不在本汇总包内，完整三件套运行前需另行安装。**
+- 新增 `fupan-a-share` 编排技能。当时 `seal-timeline` 子技能不在本汇总包内，后续已补齐，复盘A股所需子技能现已齐全。
 
 ## 目录约定
 
@@ -131,7 +140,7 @@ python install.py --with-deps
 
 3. 重新扫描技能或新开 DSH 会话，用 `/skills` 确认。
 4. 在目标机重新创建依赖环境；不要复制原机 `.venv`。
-5. 使用“复盘A股”前，另行安装并验证 `seal-timeline`。
+5. 使用“复盘A股”前，确认六个子技能（含 `seal-timeline`）均已安装并验证。
 6. `zt-timeline-excel` 是 Hermes 侧技能：把 `scripts/*.py` 放到 `~/.hermes/scripts/`，`SKILL.md` 放到 `~/.hermes/skills/research/zt-timeline-excel/`，两个断言脚本放到该技能目录的 `scripts/` 下。
 
 ## 必须重新本地化

@@ -5,6 +5,7 @@
 默认窗口为目标日前最近 5 个完整交易周（约 23 个交易日，覆盖板后 6-23 日）。
 候选来自开盘啦历史涨停池（仅主板 60/00、非 ST），日线来自新浪不复权接口。
 板后横盘：≥5 日、箱体 ≤17%、收盘箱 ≤11%、均振 ≤4.5%、末端 ±10%。
+启动：同一候选池与首板前条件，但今日涨停；板后无需至少 5 日（仍 ≤23 日）。
 卡片与全量表按距中位价（现价 ÷ 中位价 − 1）升序。
 输出：~/Documents/A/大A/每日复盘/<年>/<月>月/<日>/寻龙看板_<date>.html
 """
@@ -14,6 +15,7 @@ import argparse
 import html
 import json
 import os
+import re
 import sys
 import time
 from collections import Counter
@@ -23,7 +25,7 @@ from pathlib import Path
 
 import requests
 
-VERSION = "0.10.0"
+VERSION = "0.14.0"
 HOME = Path.home()
 DEFAULT_POOL = HOME / ".dsh/skills/lianban-duizhao/pipeline/kaipan_history.json"
 DEFAULT_ROOT = HOME / "Documents/A/大A/每日复盘"
@@ -36,6 +38,19 @@ SINA_URL = (
     "https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
     "CN_MarketData.getKLineData"
 )
+# 东方财富 F10 主要指标：最新定期报告的归母/扣非/营收/EPS 及同比
+EM_F10_URL = "https://datacenter.eastmoney.com/securities/api/data/v1/get"
+EM_CONCEPT_URL = "https://emweb.securities.eastmoney.com/PC_HSF10/CoreConception/PageAjax"
+THS_CONCEPT_URL = "http://basic.10jqka.com.cn/{code}/concept.html"
+DZH_CONCEPT_URL = (
+    "http://mnews.gw.com.cn/wap/data/ipad/stock/{ex}/{last2}/{code}/f10/gntc.json"
+)
+CONCEPT_META = re.compile(r"昨日|涨停|连板|多板|破净|百元")
+CONCEPT_ALIAS = {
+    "华为鸿蒙": "鸿蒙", "DRG": "DRG/DIP", "阿里": "阿里巴巴",
+    "操作系统": "国产操作系统", "央企改革": "央国企改革",
+    "央企国企改革": "央国企改革", "AI应用(智能体)": "AI智能体",
+}
 SESSION = requests.Session()
 SESSION.headers.update(
     {
@@ -142,6 +157,38 @@ def prefilter(pool, codes_by_date, dates, start, end, target,
     return out, win, n_single, len(per), day_counts
 
 
+def launch_candidates(pool, codes_by_date, dates, start, end, target,
+                      main_only=True, exclude_st=True):
+    """启动候选：今日涨停，且窗口内只有一次首板、首板前 40 日无板、中间未再封板。"""
+    today = target.isoformat()
+    if today not in pool:
+        return []
+    win = [d for d in dates if start.isoformat() <= d <= end.isoformat()]
+    out = []
+    seen = set()
+    for s in pool[today].get("stocks", []):
+        code = s["code"]
+        if code in seen or not keep_stock(code, s.get("name", ""), main_only, exclude_st):
+            continue
+        seen.add(code)
+        boards = [d for d in win if code in codes_by_date.get(d, set())]
+        if len(boards) != 1:
+            continue
+        bd = boards[0]
+        between = [d for d in dates if bd < d < today]
+        if any(code in codes_by_date[d] for d in between):
+            continue
+        i = dates.index(bd)
+        prior = dates[max(0, i - 40):i]
+        if any(code in codes_by_date[d] for d in prior):
+            continue
+        out.append(
+            {"code": code, "name": s.get("name", ""),
+             "reason": s.get("reason", ""), "bd": bd}
+        )
+    return out
+
+
 def fetch_k(code: str):
     params = {"symbol": sina_symbol(code), "scale": 240, "ma": "no", "datalen": 300}
     for attempt in range(3):
@@ -179,7 +226,178 @@ def is_board(x, prev, lp: float) -> bool:
     return (x["c"] / prev["c"] - 1) * 100 >= lp - 0.25 and abs(x["c"] - x["h"]) < 0.006
 
 
-def analyze(cand, bars, target: str):
+def em_secucode(code: str) -> str:
+    if code.startswith(("6", "9")):
+        return code + ".SH"
+    if code.startswith(("4", "8", "92")):
+        return code + ".BJ"
+    return code + ".SZ"
+
+
+def normalize_concept(name: str) -> str:
+    s = str(name or "").strip().replace("（", "(").replace("）", ")")
+    if s.endswith("概念") and len(s) > 2:
+        s = s[:-2]
+    return CONCEPT_ALIAS.get(s, s)
+
+
+def fetch_em_concepts(code: str):
+    """东财 F10 所属概念板块（IS_PRECISE=1，过滤元板块）。"""
+    em_code = ("SH" if code[0] in "69" else "SZ") + code
+    try:
+        r = SESSION.get(
+            EM_CONCEPT_URL,
+            params={"code": em_code},
+            timeout=15,
+            headers={"Referer": "https://emweb.securities.eastmoney.com/"},
+        )
+        j = r.json()
+    except Exception:
+        return []
+    out = []
+    for b in j.get("ssbk") or []:
+        if str(b.get("IS_PRECISE")) != "1":
+            continue
+        nm = str(b.get("BOARD_NAME") or "").strip()
+        if nm and not CONCEPT_META.search(nm):
+            out.append(nm)
+    return out
+
+
+def fetch_ths_concepts(code: str):
+    """同花顺 F10 概念题材（概念页 gnName 列表）。"""
+    try:
+        r = SESSION.get(
+            THS_CONCEPT_URL.format(code=code),
+            headers={"Referer": "http://basic.10jqka.com.cn/"},
+            timeout=15,
+        )
+        if r.status_code != 200:
+            return []
+        r.encoding = "gbk"
+        return re.findall(r'class="gnName"[^>]*>\s*([^<]+?)\s*<', r.text)
+    except Exception:
+        return []
+
+
+def fetch_dzh_concepts(code: str):
+    """大智慧概念板块（bkcode 993xxx/994xxx 为概念板块）。"""
+    ex = "SH" if code[0] in "69" else "SZ"
+    url = DZH_CONCEPT_URL.format(ex=ex, last2=code[-2:], code=code)
+    try:
+        r = SESSION.get(
+            url,
+            headers={"Referer": "http://mnews.dzh.com.cn/"},
+            timeout=15,
+        )
+        if r.status_code != 200:
+            return []
+        bl = (r.json().get("data") or {}).get("bklist") or []
+        return [
+            b.get("bkname") for b in bl
+            if str(b.get("bkcode", "")).startswith(("993", "994")) and b.get("bkname")
+        ]
+    except Exception:
+        return []
+
+
+def fetch_concepts(code: str):
+    """东财 F10 + 同花顺概念题材 + 大智慧概念板块，合并归一化去重后的全部概念。"""
+    names = fetch_em_concepts(code) + fetch_ths_concepts(code) + fetch_dzh_concepts(code)
+    out, seen, seen_base = [], set(), set()
+    for nm in names:
+        norm = normalize_concept(nm)
+        if not norm or CONCEPT_META.search(norm):
+            continue
+        base = re.sub(r"\(.*?\)$", "", norm)
+        if norm in seen or norm in seen_base or (base != norm and base in seen):
+            continue
+        seen.add(norm)
+        seen_base.add(base)
+        out.append(norm)
+    return out
+
+
+def _yoy(cur, prev):
+    if cur is None or prev in (None, 0):
+        return None
+    return (cur / prev - 1) * 100
+
+
+def _parse_finance(rows):
+    """rows 按报告期倒序；取最新一期，同比字段缺失时用上年同期手动算。"""
+    latest = rows[0]
+    rd = (latest.get("REPORT_DATE") or "")[:10]
+    period = latest.get("REPORT_DATE_NAME") or rd
+    prev = None
+    if rd:
+        try:
+            prev_key = "{:04d}-{}".format(int(rd[:4]) - 1, rd[5:])
+        except ValueError:
+            prev_key = ""
+        for row in rows[1:]:
+            if (row.get("REPORT_DATE") or "")[:10] == prev_key:
+                prev = row
+                break
+
+    def pick(cur_key, yoy_key):
+        cur = latest.get(cur_key)
+        yoy = latest.get(yoy_key)
+        if yoy is None and prev is not None:
+            yoy = _yoy(cur, prev.get(cur_key))
+        return cur, yoy
+
+    rev, rev_yoy = pick("TOTALOPERATEREVE", "TOTALOPERATEREVETZ")
+    np_, np_yoy = pick("PARENTNETPROFIT", "PARENTNETPROFITTZ")
+    npk, npk_yoy = pick("KCFJCXSYJLR", "KCFJCXSYJLRTZ")
+    eps, eps_yoy = pick("EPSJB", "EPSJBTZ")
+    return {
+        "period": period,
+        "rev": rev, "rev_yoy": rev_yoy,
+        "np": np_, "np_yoy": np_yoy,
+        "npk": npk, "npk_yoy": npk_yoy,
+        "eps": eps, "eps_yoy": eps_yoy,
+    }
+
+
+def fetch_finance(code: str):
+    """东财 F10 主要指标：最新一期归母/扣非/营收/EPS + 同比，失败返回 None。"""
+    params = {
+        "reportName": "RPT_F10_FINANCE_MAINFINADATA",
+        "columns": (
+            "SECUCODE,REPORT_DATE,REPORT_DATE_NAME,"
+            "PARENTNETPROFIT,PARENTNETPROFITTZ,"
+            "KCFJCXSYJLR,KCFJCXSYJLRTZ,"
+            "TOTALOPERATEREVE,TOTALOPERATEREVETZ,EPSJB,EPSJBTZ"
+        ),
+        "filter": '(SECUCODE="{}")'.format(em_secucode(code)),
+        "pageNumber": 1,
+        "pageSize": 8,
+        "sortTypes": -1,
+        "sortColumns": "REPORT_DATE",
+        "source": "HSF10",
+        "client": "PC",
+    }
+    for attempt in range(2):
+        try:
+            resp = SESSION.get(
+                EM_F10_URL,
+                params=params,
+                timeout=12,
+                headers={"Referer": "https://data.eastmoney.com/"},
+            )
+            rows = ((resp.json() or {}).get("result") or {}).get("data") or []
+            if rows:
+                return _parse_finance(rows)
+        except Exception:
+            pass
+        time.sleep(0.4 + attempt * 0.4)
+    return None
+
+
+def analyze(cand, bars, target: str, launch: bool = False):
+    # 回补历史日期时，接口可能已包含目标日之后的 K 线；统一截断到目标日
+    bars = [b for b in bars if b["d"] <= target]
     ds = [b["d"] for b in bars]
     if cand["bd"] not in ds or target not in ds:
         return None
@@ -203,14 +421,23 @@ def analyze(cand, bars, target: str):
     post = bars[i + 1:]
     if not post or post[-1]["d"] != target:
         return None
-    if any(is_board(x, bars[i + j], lp) for j, x in enumerate(post)):
-        return None
+    if launch:
+        # 启动：今日必须涨停；首板后至昨日不得再封板
+        if not is_board(post[-1], bars[-2], lp):
+            return None
+        consol = post[:-1]
+        if any(is_board(x, bars[i + 1 + j], lp) for j, x in enumerate(consol)):
+            return None
+    else:
+        if any(is_board(x, bars[i + j], lp) for j, x in enumerate(post)):
+            return None
+        consol = post
 
-    midr = (y["h"] + y["l"]) / 2
+    midr = (y["o"] + y["c"]) / 2
     midb = (y["o"] + y["c"]) / 2
     midg = (prev["c"] + y["c"]) / 2
-    cmin = min(x["c"] for x in post)
-    lmin = min(x["l"] for x in post)
+    cmin = min((x["c"] for x in consol), default=post[-1]["c"])
+    lmin = min((x["o"] for x in consol), default=post[-1]["o"])
     hold_c = cmin >= midr - 1e-6
     hold_l = lmin >= midr - 1e-6
     if not hold_c:
@@ -252,29 +479,46 @@ def analyze(cand, bars, target: str):
         and box40 <= 35
         and amp40 <= 4.0
     )
-    pv = (sum(x["v"] for x in post) / len(post)) / y["v"] if y["v"] else 0
-    maxc = max(x["c"] for x in post)
     now = post[-1]
-    tchg = (now["c"] / post[-2]["c"] - 1) * 100 if len(post) >= 2 else 0.0
+    if consol:
+        pv = (sum(x["v"] for x in consol) / len(consol)) / y["v"] if y["v"] else 0
+        maxc = max(x["c"] for x in consol)
+    else:
+        pv = 1.0
+        maxc = now["c"]
+    tchg = (now["c"] / bars[-2]["c"] - 1) * 100 if len(bars) >= 2 else 0.0
 
-    post_hi = max(x["h"] for x in post)
-    post_lo = min(x["l"] for x in post)
-    post_box = (post_hi / post_lo - 1) * 100
-    post_cbox = (maxc / cmin - 1) * 100
-    post_amps = []
-    for j, x in enumerate(post):
-        prev_c = bars[i + j]["c"]
-        if prev_c:
-            post_amps.append((x["h"] - x["l"]) / prev_c * 100)
-    post_amp = sum(post_amps) / len(post_amps) if post_amps else 0.0
-    post_end = (now["c"] / y["c"] - 1) * 100
-    post_sideways = (
-        5 <= len(post) <= 23
-        and post_box <= 17
-        and post_cbox <= 11
-        and post_amp <= 4.5
-        and abs(post_end) <= 10
-    )
+    if consol:
+        post_hi = max(x["h"] for x in consol)
+        post_lo = min(x["l"] for x in consol)
+        post_box = (post_hi / post_lo - 1) * 100
+        post_cbox = (maxc / cmin - 1) * 100
+        post_amps = []
+        for j, x in enumerate(consol):
+            prev_c = bars[i + j]["c"]
+            if prev_c:
+                post_amps.append((x["h"] - x["l"]) / prev_c * 100)
+        post_amp = sum(post_amps) / len(post_amps) if post_amps else 0.0
+        post_end = (consol[-1]["c"] / y["c"] - 1) * 100
+    else:
+        post_box = post_cbox = post_amp = post_end = 0.0
+    if launch:
+        # 启动只取消“板后至少 5 天”的下限，横盘箱体/均振/末端与 23 天上限不变
+        post_sideways = (
+            len(post) <= 23
+            and post_box <= 17
+            and post_cbox <= 11
+            and post_amp <= 4.5
+            and abs(post_end) <= 10
+        )
+    else:
+        post_sideways = (
+            5 <= len(post) <= 23
+            and post_box <= 17
+            and post_cbox <= 11
+            and post_amp <= 4.5
+            and abs(post_end) <= 10
+        )
 
     w250 = bars[-250:]
     hi250 = max(x["h"] for x in w250)
@@ -307,7 +551,7 @@ def analyze(cand, bars, target: str):
         "bear": now["c"] < now["o"],
         "tp": (now["c"] / y["c"] - 1) * 100,
         "dmid": (now["c"] / midr - 1) * 100,
-        "dl": (now["l"] / midr - 1) * 100,
+        "dl": (now["o"] / midr - 1) * 100,
         "low": low["l"],
         "lowd": low["d"],
         "lowpos": lowpos,
@@ -319,8 +563,10 @@ def analyze(cand, bars, target: str):
         "amp60": amp60,
         "quiet": quiet,
         "pv": pv,
-        "mdd": (now["c"] / maxc - 1) * 100,
+        "mdd": ((consol[-1]["c"] if launch and consol else now["c"]) / maxc - 1) * 100,
         "days": len(post),
+        "side_days": len(consol),
+        "launch": launch,
         "post_box": post_box,
         "post_cbox": post_cbox,
         "post_amp": post_amp,
@@ -335,6 +581,8 @@ def analyze(cand, bars, target: str):
 
 
 def is_quality(r, include_st: bool = False, require_quiet: bool = True) -> bool:
+    if r.get("launch"):
+        return False
     if not r["hold_c"] or r["lowpos"] > 14:
         return False
     if not include_st and "ST" in r["name"].upper():
@@ -349,6 +597,8 @@ def is_quality(r, include_st: bool = False, require_quiet: bool = True) -> bool:
 
 
 def category(r) -> str:
+    if r.get("launch"):
+        return "start"
     if r["dmid"] < 1.0 or not r["hold_l"]:
         return "edge"
     if r["dmid"] <= 8.0:
@@ -356,7 +606,7 @@ def category(r) -> str:
     return "strong"
 
 
-CAT_LABEL = {"core": "核心", "strong": "强势", "edge": "贴线"}
+CAT_LABEL = {"core": "核心", "strong": "强势", "edge": "贴线", "start": "启动"}
 
 
 def fmt_num(value, digits=2) -> str:
@@ -375,6 +625,66 @@ def fmt_opt(value, digits=1, suffix="") -> str:
 
 def updown(value) -> str:
     return "up" if value >= 0 else "down"
+
+
+def fmt_yi(value) -> str:
+    """金额转亿/万，保留符号。"""
+    if value is None:
+        return "—"
+    if abs(value) >= 1e8:
+        return "{:.2f}亿".format(value / 1e8)
+    if abs(value) >= 1e4:
+        return "{:.2f}万".format(value / 1e4)
+    return "{:.0f}".format(value)
+
+
+def fin_html(fin) -> str:
+    """弹窗「最新季度总结」：归母/扣非/营收/EPS，四指标均带同比。"""
+    if not fin:
+        return (
+            '<div class="fin"><h3>最新季度总结</h3>'
+            '<p class="fin-none">业绩数据暂未获取到（接口失败或尚未披露定期报告）</p></div>'
+        )
+
+    def item(label, value, yoy, money=True):
+        if money:
+            v = fmt_yi(value)
+        else:
+            v = "—" if value is None else "{:.2f}元".format(value)
+        if yoy is None:
+            e = '<em class="na">同比 —</em>'
+        else:
+            e = '<em class="{}">同比 {:+.1f}%</em>'.format(updown(yoy), yoy)
+        return '<div class="fin-item"><span>{}</span><b>{}</b>{}</div>'.format(label, v, e)
+
+    return (
+        '<div class="fin"><h3>最新季度总结'
+        '<span>{period} · 同比上年同期</span></h3>'
+        '<div class="fin-grid">{a}{b}{c}{d}</div></div>'
+    ).format(
+        period=esc(fin["period"]),
+        a=item("归母净利润", fin["np"], fin["np_yoy"]),
+        b=item("扣非净利润", fin["npk"], fin["npk_yoy"]),
+        c=item("营业总收入", fin["rev"], fin["rev_yoy"]),
+        d=item("每股收益", fin["eps"], fin["eps_yoy"], money=False),
+    )
+
+
+def concepts_html(concepts) -> str:
+    """弹窗「全部概念」：东财 F10 + 同花顺概念题材 + 大智慧概念板块合并去重。"""
+    if not concepts:
+        return (
+            '<div class="concepts"><h3>全部概念</h3>'
+            '<p class="concepts-none">暂未获取到概念数据</p></div>'
+        )
+    chips = "".join(
+        '<span class="cchip">{}</span>'.format(esc(c)) for c in concepts
+    )
+    return (
+        '<div class="concepts"><h3>全部概念'
+        '<span>{} 个 · 东财 F10 + 同花顺 + 大智慧</span></h3>'
+        '<div class="cchips">{}</div></div>'
+    ).format(len(concepts), chips)
 
 
 def spark_svg(bars, mid: float, bd: str) -> str:
@@ -539,6 +849,7 @@ def card_html(r) -> str:
     cat = r["cat"]
     label = CAT_LABEL[cat]
     q = bool(r.get("quality"))
+    qcls = "launch" if r.get("launch") else ("quality" if q else "watch")
     star = '<i class="qstar" title="低波+质量双达标">★</i>' if q else ""
     return """
 <article class="card {qcls}" data-cat="{cat}" data-code="{code}" tabindex="0">
@@ -563,7 +874,7 @@ def card_html(r) -> str:
     <div><span>距年高</span><b class="down">{dd250}</b></div>
   </div>
 </article>""".format(
-        qcls="quality" if q else "watch",
+        qcls=qcls,
         cat=cat,
         code=esc(r["code"]),
         name=esc(r["name"]),
@@ -592,9 +903,36 @@ def card_html(r) -> str:
 def modal_html(r) -> str:
     cat = r["cat"]
     label = CAT_LABEL[cat]
+    is_start = bool(r.get("launch"))
 
     def ok(flag):
         return "ok" if flag else "warn"
+
+    if is_start:
+        cond_first = '<li class="ok">窗口内首板 1 次（{}），今日涨停启动</li>'.format(r["bd"])
+        cond_no_more = '<li class="ok">首板后至昨日未再封板，今日涨停启动</li>'
+        cond_today = '<li class="ok">今日涨停（启动）</li>'
+        sideways_txt = (
+            "首板后至昨日横盘：{} 日（无需至少 5 天），箱 {:.1f}%、收盘箱 {:.1f}%、"
+            "均振 {:.2f}%、末端 {}"
+        ).format(
+            r["side_days"], r["post_box"], r["post_cbox"], r["post_amp"],
+            fmt_pct(r["post_end"], 1),
+        )
+        qlabel = "启动 · 低波" if r.get("quiet") else "启动观察"
+        start_tag = '<span class="tag qtag">今日涨停启动</span>'
+    else:
+        cond_first = '<li class="ok">窗口内仅 1 次涨停（{}）</li>'.format(r["bd"])
+        cond_no_more = '<li class="ok">涨停后未再封板</li>'
+        cond_today = '<li class="ok">今日{}（可涨可跌）</li>'.format("阴线" if r["bear"] else "阳线")
+        sideways_txt = (
+            "首板后横盘：{} 日，箱 {:.1f}%、收盘箱 {:.1f}%、均振 {:.2f}%、末端 {}"
+        ).format(
+            r["days"], r["post_box"], r["post_cbox"], r["post_amp"],
+            fmt_pct(r["post_end"], 1),
+        )
+        qlabel = "★ 低波+质量" if r.get("quality") else "低波观察"
+        start_tag = ""
 
     return """
 <template id="m-{code}">
@@ -605,7 +943,7 @@ def modal_html(r) -> str:
       <span class="badge {cat}">{label}</span>
       <span class="tag {qtag}">{qlabel}</span>
       <span class="tag">涨停 {bd}</span>
-      <span class="tag">板后 {days} 天</span>
+      <span class="tag">板后 {days} 天</span>{start_tag}
       <span class="tag">{reason}</span>
     </div>
   </div>
@@ -614,7 +952,7 @@ def modal_html(r) -> str:
     <div><span>涨停日收盘</span><b>{bc:.2f}</b></div>
     <div><span>涨停中位价</span><b>{midr:.2f}</b></div>
     <div><span>板后最低收盘</span><b>{cmin:.2f}</b></div>
-    <div><span>板后最低价</span><b>{lmin:.2f}</b></div>
+    <div><span>板后最低开盘</span><b>{lmin:.2f}</b></div>
     <div><span>今日收盘</span><b>{now:.2f}</b></div>
     <div><span>今日涨跌</span><b class="{tcls}">{tchg}</b></div>
     <div><span>距中位价</span><b class="{dcls}">{dmid}</b></div>
@@ -634,22 +972,24 @@ def modal_html(r) -> str:
     <div><span>板后均量/首板量</span><b>{pv:.2f}</b></div>
     <div><span>板后最大回撤</span><b class="down">{mdd}</b></div>
   </div>
+  {concepts}
+  {fin}
   <div class="crit">
     <h3>条件核对</h3>
     <ul>
-      <li class="ok">窗口内仅 1 次涨停（{bd}）</li>
-      <li class="ok">涨停后未再封板</li>
+      {cond_first}
+      {cond_no_more}
       <li class="ok">收盘从未跌破中位价（板后最低收盘 {cmin:.2f}）</li>
-      <li class="{lflag}">{ltxt}（板后最低价 {lmin:.2f}）</li>
+      <li class="{lflag}">{ltxt}（板后最低开盘 {lmin:.2f}）</li>
       <li class="ok">涨停前 40 个交易日无板</li>
       <li class="ok">40 日低点在板前 15 个交易日内（{lowd}，{lowdays} 个交易日前）</li>
-      <li class="{pflag}">首板后横盘：{days} 日，箱 {post_box:.1f}%、收盘箱 {post_cbox:.1f}%、均振 {post_amp:.2f}%、末端 {post_end}</li>
+      <li class="{pflag}">{sideways_txt}</li>
       <li class="{pflag2}">历史低位：250 日分位 {pct250:.0f}%（阈值 ≤{price_pct:g}%）</li>
       <li class="{qflag}">首板前长期低波：60 日箱 {box60}、40 日箱 {box40}、40 日均振 {amp40}</li>
-      <li class="ok">今日{ktext}（可涨可跌）</li>
+      {cond_today}
     </ul>
   </div>
-  <p class="tip">中位价 {midr:.2f} 是失效位：收盘跌破即形态不成立。数据为公开行情整理，不构成投资建议。</p>
+  <p class="tip">中位价 {midr:.2f}（涨停日开盘 + 收盘）是失效位：收盘或开盘跌破即形态不成立，盘中最高/最低不参与判断。数据为公开行情整理，不构成投资建议。</p>
 </template>""".format(
         code=esc(r["code"]),
         name=esc(r["name"]),
@@ -685,17 +1025,22 @@ def modal_html(r) -> str:
         box40=fmt_opt(r.get("box40"), 1, "%"),
         amp40=fmt_opt(r.get("amp40"), 2, "%"),
         amp60=fmt_opt(r.get("amp60"), 2, "%"),
-        qtag="qtag" if r.get("quality") else "",
-        qlabel="★ 低波+质量" if r.get("quality") else "低波观察",
+        qtag="qtag" if (r.get("quality") or (is_start and r.get("quiet"))) else "",
+        qlabel=qlabel,
+        start_tag=start_tag,
+        cond_first=cond_first,
+        cond_no_more=cond_no_more,
+        cond_today=cond_today,
+        sideways_txt=sideways_txt,
         qflag=ok(r.get("quiet")),
         pv=r["pv"],
         mdd=fmt_pct(r["mdd"], 1),
         lflag=ok(r["hold_l"]),
-        ltxt="盘中未破中位价" if r["hold_l"] else "盘中曾破中位价",
+        ltxt="开盘未破中位价" if r["hold_l"] else "开盘曾破中位价",
+        concepts=concepts_html(r.get("concepts")),
+        fin=fin_html(r.get("fin")),
         lowd=r["lowd"],
         lowdays=r["lowpos"] + 1,
-        bflag=ok(r["bear"]),
-        ktext="阴线" if r["bear"] else "阳线",
     )
 
 
@@ -786,6 +1131,7 @@ h1 span{font-size:14px;font-weight:500;color:var(--muted);margin-left:10px;lette
 .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:13px 14px 11px;cursor:pointer;transition:transform .15s,box-shadow .15s,border-color .15s;outline:none}
 .card.quality{border-top:3px solid var(--gold)}
 .card.watch{border-top:3px solid #E2E8F0}
+.card.launch{border-top:3px solid #7C3AED}
 .qstar{color:var(--gold);font-style:normal;margin-left:4px;font-size:11px}
 .card:hover,.card:focus{transform:translateY(-2px);box-shadow:0 10px 24px rgba(15,23,42,.08);border-color:#CBD5E1}
 .card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
@@ -795,6 +1141,7 @@ h1 span{font-size:14px;font-weight:500;color:var(--muted);margin-left:10px;lette
 .badge.core{background:#FEF3C7;color:#92400E}
 .badge.strong{background:#DBEAFE;color:#1D4ED8}
 .badge.edge{background:#FEE2E2;color:#B91C1C}
+.badge.start{background:#EDE9FE;color:#6D28D9}
 .px{display:flex;align-items:baseline;gap:9px;margin:7px 0 1px}
 .px b{font-size:21px;letter-spacing:.2px;font-variant-numeric:tabular-nums}
 .px span{font-size:12px;font-weight:800}
@@ -843,13 +1190,31 @@ footer b{color:#64748B}
 .metrics span{color:#94A3B8}
 .metrics b{font-variant-numeric:tabular-nums}
 .crit{margin-top:14px;border-top:1px solid #EFF2F6;padding-top:12px}
+.fin{margin-top:14px;border-top:1px solid #EFF2F6;padding-top:12px}
+.fin h3{margin:0 0 8px;font-size:12px;color:#64748B;letter-spacing:.4px}
+.fin h3 span{font-weight:500;color:#94A3B8;margin-left:6px;font-size:10.5px;letter-spacing:0}
+.fin-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.fin-item{background:#F8FAFC;border:1px solid #EFF2F6;border-radius:10px;padding:9px 11px}
+.fin-item span{display:block;font-size:10.5px;color:#94A3B8}
+.fin-item b{display:block;font-size:15px;margin:3px 0 2px;font-variant-numeric:tabular-nums}
+.fin-item em{font-style:normal;font-size:11px;font-weight:800}
+.fin-item em.up{color:var(--red2)}
+.fin-item em.down{color:var(--green)}
+.fin-item em.na{color:#94A3B8;font-weight:500}
+.fin-none{margin:0;font-size:11.5px;color:#94A3B8;line-height:1.7}
+.concepts{margin-top:14px;border-top:1px solid #EFF2F6;padding-top:12px}
+.concepts h3{margin:0 0 8px;font-size:12px;color:#64748B;letter-spacing:.4px}
+.concepts h3 span{font-weight:500;color:#94A3B8;margin-left:6px;font-size:10.5px;letter-spacing:0}
+.cchips{display:flex;flex-wrap:wrap;gap:6px}
+.cchip{font-size:11px;padding:2px 8px;border-radius:999px;background:#F1F5F9;color:#475569;line-height:1.6}
+.concepts-none{margin:0;font-size:11.5px;color:#94A3B8;line-height:1.7}
 .crit h3{margin:0 0 6px;font-size:12px;color:#64748B;letter-spacing:.4px}
 .crit ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px;font-size:12px}
 .crit li{position:relative;padding-left:18px;line-height:1.6}
 .crit li:before{content:"✓";position:absolute;left:0;top:0;color:var(--green);font-weight:800}
 .crit li.warn:before{content:"!";color:#D97706}
 .tip{margin:12px 0 0;font-size:11px;color:#94A3B8;line-height:1.7}
-@media(max-width:900px){.stats,.stats.six{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.crit ul{grid-template-columns:1fr}}
+@media(max-width:900px){.stats,.stats.six{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.crit ul{grid-template-columns:1fr}.fin-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.wrap{padding:0 14px}h1{font-size:26px}.grid{grid-template-columns:1fr 1fr;gap:8px}.card{padding:10px 11px}.mini{grid-template-columns:1fr 1fr}.legend{display:none}}
 """
 
@@ -897,10 +1262,10 @@ JS = r"""
 """
 
 
-def build_html(meta, hard, cards, out_path: Path):
+def build_html(meta, hard, cards, starters, out_path: Path):
     n_cards = len(cards)
     cards_html = "\n".join(card_html(r) for r in cards)
-    modals = "\n".join(modal_html(r) for r in hard)
+    modals = "\n".join(modal_html(r) for r in hard + starters)
     rows = "\n".join(table_row(r) for r in hard)
     counts = Counter(r["cat"] for r in cards)
 
@@ -948,6 +1313,7 @@ def build_html(meta, hard, cards, out_path: Path):
         quiet_legend = (
             '<span><i style="background:#B45309"></i>★ 低波+质量</span>'
             '<span><i style="background:#E2E8F0"></i>灰顶=低波观察</span>'
+            '<span><i style="background:#7C3AED"></i>紫顶=启动</span>'
         )
         quiet_footer = (
             '<p><b>低波过滤</b>：首板前 60 日箱体 ≤50%、40 日箱体 ≤35%、'
@@ -958,6 +1324,12 @@ def build_html(meta, hard, cards, out_path: Path):
         stats_class = "stats"
         stats = base_stats + '<div class="stat"><b>{}</b><span>质量入围</span></div>'.format(meta["n_q"])
         quiet_note = quiet_legend = quiet_footer = sub_extra = ""
+
+    launch_note = (
+        '；今日<b>启动</b> <b>{}</b> 只（今日涨停，无需板后至少 5 日震荡）'.format(
+            meta["n_start"]
+        )
+    )
 
     doc = """<!DOCTYPE html>
 <html lang="zh-CN">
@@ -972,9 +1344,9 @@ def build_html(meta, hard, cards, out_path: Path):
   <div class="wrap">
     <div class="eyebrow">A股 · {universe} · 单板守中位 · 二波候选</div>
     <h1>寻龙看板<span>{date}（{weekday}）</span></h1>
-    <p class="sub">候选池：<b>{pool_text}</b>。{post_extra}{price_extra}{sub_extra}最近 {weeks} 个完整交易周内<b>只涨停一次</b>、之后<b>未再封板</b>、收盘<b>从未跌破涨停中位价</b>的低位单板股。中位价 =（涨停日最高 + 最低）÷ 2；<b>40 日无板</b>、<b>15 日内见低点</b>、缩量横盘为附加过滤。</p>
+    <p class="sub">候选池：<b>{pool_text}</b>。{post_extra}{price_extra}{sub_extra}最近 {weeks} 个完整交易周内<b>只涨停一次</b>、之后<b>未再封板</b>、收盘和开盘<b>从未跌破涨停中位价</b>的低位单板股。中位价 =（涨停日开盘 + 收盘）÷ 2；<b>40 日无板</b>、<b>15 日内见低点</b>、缩量横盘为附加过滤。</p>
     <div class="{stats_class}">{stats}</div>
-    <div class="note">窗口 <b>{wstart} ~ {wend}</b>；<b>{top_day}</b> 单日 <b>{top_count}</b> 只{universe}涨停，{quality_note}。普涨日样本天然偏多，需结合板块、量能与大盘二次筛选。</div>
+    <div class="note">窗口 <b>{wstart} ~ {wend}</b>；<b>{top_day}</b> 单日 <b>{top_count}</b> 只{universe}涨停，{quality_note}{launch_note}。普涨日样本天然偏多，需结合板块、量能与大盘二次筛选。</div>
     {quiet_note}
   </div>
 </header>
@@ -984,6 +1356,7 @@ def build_html(meta, hard, cards, out_path: Path):
     <button class="fbtn" data-f="core">核心<span class="n">{n_core}</span></button>
     <button class="fbtn" data-f="strong">强势<span class="n">{n_strong}</span></button>
     <button class="fbtn" data-f="edge">贴线<span class="n">{n_edge}</span></button>
+    <button class="fbtn" data-f="start">启动<span class="n">{n_start}</span></button>
     <button class="fbtn" data-f="full">全量硬条件<span class="n">{n_hard}</span></button>
     <div class="legend">{quiet_legend}<span><i style="background:#C2410C"></i>收盘线</span><span><i style="background:#94A3B8"></i>中位价</span><span>按距中位升序</span><span>点卡片或全量表行看详情</span></div>
   </div>
@@ -1004,12 +1377,13 @@ def build_html(meta, hard, cards, out_path: Path):
 <div class="mask" id="mask"><div class="dlg" id="dlg"></div></div>
 {modals}
 <footer><div class="wrap">
-<p><b>口径</b>：窗口 {wstart} ~ {wend}（{weeks} 个完整交易周）；涨停中位价 =（最高 + 最低）÷ 2；“没有跌破”按<b>收盘价</b>，盘中最低单独标注；“没有再涨停”按收盘涨停计；40 日无板与 15 日低点均以涨停日前 40 个交易日为窗口。</p>
+<p><b>口径</b>：窗口 {wstart} ~ {wend}（{weeks} 个完整交易周）；涨停中位价 =（涨停日开盘 + 收盘）÷ 2；“没有跌破”按<b>收盘价和开盘价</b>，盘中最低/最高不再参与判断；“没有再涨停”按收盘涨停计；40 日无板与 15 日低点均以涨停日前 40 个交易日为窗口。</p>
 {post_footer}
 {price_footer}
-<p><b>候选池</b>：{pool_text}。质量过滤：距 40 日低 ≤35%、现价距中位 ≤12%（低于 1% 归贴线）、20 日箱体 ≤40%、板后均量 ≤ 首板量 0.8 倍。分档：距中位 &lt;1% 或盘中破线为贴线，1%～8% 为核心，&gt;8% 为强势。</p>
+<p><b>候选池</b>：{pool_text}。质量过滤：距 40 日低 ≤35%、现价距中位 ≤12%（低于 1% 归贴线）、20 日箱体 ≤40%、板后均量 ≤ 首板量 0.8 倍。分档：距中位 &lt;1% 或开盘破线为贴线，1%～8% 为核心，&gt;8% 为强势。</p>
+<p><b>启动</b>：与寻龙看板同一候选池和首板前条件（窗口内仅 1 次首板、40 日无板、低波、历史低位、15 日内低点、守中位），但要求<b>今日涨停</b>；首板后至昨日的横盘可不足 5 日（仍要求总板后 ≤23 日，箱体/收盘箱/均振/末端在上限内），单列为「启动」。</p>
 {quiet_footer}
-<p><b>数据</b>：开盘啦历史涨停池 + 新浪不复权日线，截至 {date} 收盘；候选 {n_cand} 只，日线失败 {n_fail} 只。本页仅为公开行情形态整理，不构成投资建议。</p>
+<p><b>数据</b>：开盘啦历史涨停池 + 新浪不复权日线，截至 {date} 收盘；弹窗「最新季度总结」来自东方财富 F10 主要指标（最新一期定期报告，同比上年同期）。候选 {n_cand} 只，日线失败 {n_fail} 只。本页仅为公开行情形态整理，不构成投资建议。</p>
 </div></footer>
 <script>{js}</script>
 </body>
@@ -1034,6 +1408,7 @@ def build_html(meta, hard, cards, out_path: Path):
         n_core=counts.get("core", 0),
         n_strong=counts.get("strong", 0),
         n_edge=counts.get("edge", 0),
+        n_start=meta["n_start"],
         n_cards=n_cards,
         stats=stats,
         stats_class=stats_class,
@@ -1047,6 +1422,7 @@ def build_html(meta, hard, cards, out_path: Path):
         price_footer=price_footer,
         price_pct_txt=price_pct_txt,
         quality_note=quality_note,
+        launch_note=launch_note,
         cards=cards_html,
         rows=rows,
         modals=modals,
@@ -1113,6 +1489,17 @@ def main():
         )
     )
 
+    launch_cands = launch_candidates(
+        pool,
+        codes_by_date,
+        dates,
+        start,
+        end,
+        target,
+        main_only=not args.all_boards,
+        exclude_st=not args.include_st,
+    )
+
     results = []
     fail = 0
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as ex:
@@ -1127,8 +1514,24 @@ def main():
             if r:
                 results.append(r)
 
+    launch_results = []
+    fail_start = 0
+    with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as ex:
+        futs = {ex.submit(fetch_k, c["code"]): c for c in launch_cands}
+        for f in futs:
+            c = futs[f]
+            bars = f.result()
+            if not bars:
+                fail_start += 1
+                continue
+            r = analyze(c, bars, target.isoformat(), launch=True)
+            if r:
+                launch_results.append(r)
+
     require_quiet = not args.no_quiet
     for r in results:
+        r["price_pct"] = args.price_pct
+    for r in launch_results:
         r["price_pct"] = args.price_pct
     hard = [r for r in results if r["hold_c"] and r["lowpos"] <= 14 and r["post_sideways"] and r["pct250"] <= args.price_pct]
     quality = [r for r in hard if is_quality(r, args.include_st, require_quiet)]
@@ -1137,11 +1540,24 @@ def main():
         r["quality"] = r in quality
         r["cat"] = category(r)
 
+    start_hard = [
+        r for r in launch_results
+        if r["hold_c"] and r["lowpos"] <= 14 and r["post_sideways"]
+        and r["pct250"] <= args.price_pct
+    ]
+    for r in start_hard:
+        r["quality"] = False
+        r["cat"] = "start"
+    start_cards = [r for r in start_hard if not require_quiet or r.get("quiet")]
+
     quality.sort(key=lambda r: (r["dmid"], -r["days"], r["code"]))
     quiet_list.sort(key=lambda r: (r["dmid"], -r["days"], r["code"]))
     hard.sort(key=lambda r: (r["dmid"], r["code"]))
+    start_cards.sort(key=lambda r: (r["dmid"], r["code"]))
     cards = quality + [r for r in quiet_list if not r["quality"]] if require_quiet else quality
+    cards += start_cards
     cards.sort(key=lambda r: (r["dmid"], r["code"]))
+    cards = cards[: args.top]
 
     if not args.all_boards and not args.include_st:
         universe, pool_text = "主板非ST", "主板（60/00）、非 ST"
@@ -1173,6 +1589,9 @@ def main():
         "weeks": args.weeks,
         "n_cand": len(cands),
         "n_fail": fail,
+        "n_start": sum(1 for r in cards if r["cat"] == "start"),
+        "n_start_hard": len(start_hard),
+        "n_fail_start": fail_start,
     }
 
     if args.out_dir:
@@ -1185,18 +1604,39 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     html_path = out_dir / "寻龙看板_{}.html".format(target.isoformat())
 
-    cards = cards[: args.top]
-    build_html(meta, hard, cards, html_path)
+    modal_rows = hard + start_cards
+    with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as ex:
+        futs = {ex.submit(fetch_finance, r["code"]): r for r in modal_rows}
+        for f in futs:
+            futs[f]["fin"] = f.result()
+        # 弹窗「全部概念」：东财 F10 + 同花顺概念题材 + 大智慧概念板块
+        futs = {ex.submit(fetch_concepts, r["code"]): r for r in modal_rows}
+        for f in futs:
+            futs[f]["concepts"] = f.result()
+    n_fin = sum(1 for r in hard if r.get("fin"))
+    n_fin_start = sum(1 for r in start_cards if r.get("fin"))
+    n_con = sum(1 for r in modal_rows if r.get("concepts"))
+    n_concepts = sum(len(r.get("concepts") or []) for r in modal_rows)
+    build_html(meta, hard, cards, start_cards, html_path)
 
-    print("硬条件（含板后横盘）{} 只，首板前低波 {} 只，质量入围 {} 只（核心 {} / 强势 {} / 贴线 {}）".format(
+    print("硬条件（含板后横盘）{} 只，首板前低波 {} 只，质量入围 {} 只（核心 {} / 强势 {} / 贴线 {}）；启动卡片 {} 只（硬条件 {} 只）".format(
         len(hard), len(quiet_list), len(quality),
         sum(1 for r in quality if r["cat"] == "core"),
         sum(1 for r in quality if r["cat"] == "strong"),
         sum(1 for r in quality if r["cat"] == "edge"),
+        len(start_cards),
+        len(start_hard),
     ))
     print("HTML:", html_path)
+    print("最新季度业绩（归母/扣非/营收/EPS + 同比）：全量硬条件 {}/{} 只抓取成功".format(n_fin, len(hard)))
+    print("最新季度业绩：启动卡片 {}/{} 只抓取成功".format(n_fin_start, len(start_cards)))
+    print("全部概念（东财 F10 + 同花顺 + 大智慧）：{}/{} 只抓取成功，共 {} 个概念标签".format(
+        n_con, len(modal_rows), n_concepts
+    ))
     if fail:
         print("提示：{} 只候选日线抓取失败（北交所或停牌），已跳过".format(fail))
+    if fail_start:
+        print("提示：{} 只启动候选日线抓取失败，已跳过".format(fail_start))
 
 
 if __name__ == "__main__":
