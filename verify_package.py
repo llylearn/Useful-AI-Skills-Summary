@@ -22,6 +22,7 @@ EXPECTED = {
     "xunlong-kanban",
     "zt-timeline-excel",
     "concept-suppress",
+    "promotion-predict",
 }
 REQUIRED = {
     "dsh-tui-guide": ["configuration.md", "user-guide.md"],
@@ -62,6 +63,11 @@ REQUIRED = {
     ],
     "concept-suppress": [
         "pipeline/concept_suppress.py", "pipeline/check_concept_browser.py",
+    ],
+    "promotion-predict": [
+        "使用说明.md", "pipeline/render_promo.py", "pipeline/check_promo.py",
+        "pipeline/check_promo_browser.py",
+        "examples/晋级推测_2026-12-25.html", "examples/晋级推测_2026-12-25.json",
     ],
 }
 TEXT_SUFFIXES = {".md", ".py", ".txt", ".ps1", ".html"}
@@ -113,7 +119,7 @@ def main():
             errors.append("包含缓存或浏览器配置：" + rel.as_posix())
         if path.name.lower() in {"login data", "cookies", "history"}:
             errors.append("包含疑似浏览器个人数据：" + rel.as_posix())
-        if path.parent.name == "pipeline" and path.suffix == ".html" and path.name.startswith(("对比看板_", "梯队看板_", "历史组合_")):
+        if path.parent.name == "pipeline" and path.suffix == ".html" and path.name.startswith(("对比看板_", "梯队看板_", "历史组合_", "晋级推测_")):
             errors.append("包含生成的旧报告：" + rel.as_posix())
         if path.suffix == ".py":
             python_count += 1

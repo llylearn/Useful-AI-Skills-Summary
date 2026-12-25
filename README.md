@@ -1,6 +1,6 @@
 # Useful AI Skills Summary
 
-整理日期：2026-11-11（2026-12-24 更新）。此包汇总当前使用的 **13 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
+整理日期：2026-11-11（2026-12-25 更新）。此包汇总当前使用的 **14 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
 
 ## 技能总览
 
@@ -15,10 +15,22 @@
 | `lianban-duizhao` | 技能 id 为 **`tidui-kanban`**；“梯队看板”“今日梯队”，只保留今日梯队，含老龙/指引/龙二及周期弹窗 | Python 3.8+、requests、websocket-client、chardet、openpyxl；最新数据需网络，验收需 Chrome |
 | `letter-hint` | “字母暗示”“名称暗示”，封板与炸板股按拼音首字母和两字母组合归类，炸板默认隐藏、可切换显示 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
 | `fupan-a-share` | **“复盘A股”**，串行生成封板时间线 Excel，以及字母暗示、梯队看板、寻龙看板、历史组合（组合看板）、概念压制五份 HTML | 编排技能；依赖 `seal-timeline`、`letter-hint`、`tidui-kanban`、`xunlong-kanban`、`history-combo-derive`、`concept-suppress` |
+| `promotion-predict` | **“晋级推测”**，盘前用四份复盘文件 + A股抱团/美股最近交易日/日韩开市推演下一交易日连板晋级；HTML 先结果→再个股→最后总结（推测思路）；强制辨别美股日韩最新交易日 | Python 3.8+ 标准库；浏览器自检需 Chrome + websocket-client；与 `fupan-a-share` 关联 |
 | `xunlong-kanban` | **“寻龙看板”**，主板非 ST、首板后横盘、自身 250 日低位，输出单文件 HTML | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json`；最新数据需网络 |
 | `seal-timeline` | **“封板时间线”**，分钟末确认的触板 Excel，五表含「龙头联动」「地域分类」「相似代码」；老龙为九阳股份、东方海洋 | Python 3.8+、requests、openpyxl；实时数据需网络 |
 | `zt-timeline-excel` | **“更新封板时间线”**，Hermes cron 版涨停/炸板/漏单分钟矩阵与龙头联动 | Python 3.8+、openpyxl；实时数据需网络 |
 | `concept-suppress` | **“概念压制”**，按当天连板天梯的「最全概念」分列（同概念 ≥2 只才保留，1 只剔除），样式参考字母暗示 | Python 3.8+、websocket-client（仅浏览器验收）；依赖 `tidui-kanban` 的 `section_data.json` 与 `stock_extra.json` |
+
+### 2026-12-25 更新
+
+- **新增 `promotion-predict`（晋级推测）技能**：盘前/复盘后推演下一 A 股交易日连板天梯晋级。以当日四份复盘文件（`历史组合`、`字母暗示`、`概念压制`、`封板时间线`）为底稿，叠加最近 A 股抱团行为、美股最近交易日、日经/韩国开市与 A 股流动性，输出 `晋级推测_<目标日>.html`。
+  - **版式硬性规定：先给结果（`#results`）→ 再个股分析（`#stocks`）→ 最后总结·推测思路（`#summary`）**；推测思路必须放在最后并完整展开（6 步推导链：文件底稿 → 日期辨别 → 外围映射 → 抱团判断 → 个股打分 → 验证与失效），并含外围日历核对、四张映射卡、打分表、验证点、风险、来源。
+  - **日期辨别必做**：美股/日韩可能不是目标日最新交易日（周末、节假日、提前收市、数据源滞后）；必须标注实际交易日与开市/休市状态，旧数据降权；不得把休市市场的上一交易日收盘写成“今日开盘/最新收盘”。2026-12-25 实例：美股 12-24 提前收市、12-25 休市；韩国圣诞休市；日经 12-25 开盘 -0.2%；港股休市、沪深港通暂停。
+  - 打分维度：封单强度 25 / 板位空间 15 / 主线地位 20 / 股性 15 / 外围催化 15 / 风险折价 -0~15；分档核心（≥55%）/ 条件（40–50%）/ 回避（≤35%）；概率仅用于排序，页脚保留“不构成投资建议”。
+  - 新增 `pipeline/render_promo.py`、`pipeline/check_promo.py`（结构/顺序/卡片/无外部资源/来源数自检）、`pipeline/check_promo_browser.py`（1440/390 无横向溢出、顺序、卡片数、导航锚点）；样例 `examples/晋级推测_2026-12-25.html` 与 `.json`。
+  - 2026-12-25 基线：数据基准 12-24 收盘，封至收盘 63 只（3板1 / 2板7 / 首板55），最高 3 板；核心 4（广东鸿图、恒宝股份、天融信、秦川机床），条件 11，回避 7，个股卡 22 只，推测思路 6 步。
+- **`fupan-a-share` 关联 `promotion-predict`**：复盘A股六件套完成后，下一交易日盘前可触发「晋级推测」，直接复用当日四份产出；晋级推测不计入六件套、不改变六份产出与日期口径。`fupan-a-share` 的 `SKILL.md`、`README.md`、`使用说明.md` 同步。
+- `verify_package.py` 的 `EXPECTED` 增至 14 个技能，新增 `promotion-predict` 必需资产与“pipeline 内不得残留生成的晋级推测 HTML”检查；重新生成 `SHA256SUMS` 并校验通过。
 
 ### 2026-12-24 更新
 
@@ -117,6 +129,7 @@ Useful-AI-Skills-Summary/
 ├── letter-hint/
 ├── xunlong-kanban/           # SKILL.md 内 name: xunlong-kanban
 ├── concept-suppress/         # 概念压制（概念 × 连板天梯，≥2 只才成列）
+├── promotion-predict/        # 晋级推测（盘前推演下一交易日连板晋级；与复盘A股关联）
 ├── zt-timeline-excel/        # 每日封板时间线（Hermes cron 用三表版）
 └── fupan-a-share/
 ```
@@ -140,7 +153,7 @@ python install.py --with-deps
 
 3. 重新扫描技能或新开 DSH 会话，用 `/skills` 确认。
 4. 在目标机重新创建依赖环境；不要复制原机 `.venv`。
-5. 使用“复盘A股”前，确认六个子技能（含 `seal-timeline`）均已安装并验证。
+5. 使用“复盘A股”前，确认六个子技能（含 `seal-timeline`）均已安装并验证；使用“晋级推测”前，确认 `promotion-predict` 已安装，并能读取当日复盘四份产出（`历史组合`、`字母暗示`、`概念压制`、`封板时间线`）。
 6. `zt-timeline-excel` 是 Hermes 侧技能：把 `scripts/*.py` 放到 `~/.hermes/scripts/`，`SKILL.md` 放到 `~/.hermes/skills/research/zt-timeline-excel/`，两个断言脚本放到该技能目录的 `scripts/` 下。
 
 ## 必须重新本地化
@@ -163,6 +176,10 @@ python verify_package.py
 
 # 封板时间线联动口径断言（不联网）
 python3 zt-timeline-excel/scripts/test_linkage.py   # failures: 0
+
+# 晋级推测结构自检与浏览器自检（样例）
+python3 promotion-predict/pipeline/check_promo.py --date 2026-12-25
+python3 promotion-predict/pipeline/check_promo_browser.py --date 2026-12-25
 
 # 有完整缓存时可运行 build.py、check.py、browser_check.py；
 # 运行前把 DESKTOP_DIR 指向临时验收目录，避免覆盖正式报告。
