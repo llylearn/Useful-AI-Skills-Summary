@@ -609,7 +609,9 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     dest = out_dir / "晋级推测_{}.html".format(target)
     html_text = render(data)
-    dest.write_text(html_text, encoding="utf-8")
+    # 固定 LF：跨 Windows/Unix 与仓库 eol=lf 保持一致，避免 SHA-256 校验不一致
+    with dest.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(html_text)
     print("已生成：{}（{} 字符）".format(dest, len(html_text)))
     print("结果 {} / 条件 {} / 回避 {}；个股卡片 {} 只；推测思路 {} 步".format(
         len(data["results"]["core"]), len(data["results"]["secondary"]),

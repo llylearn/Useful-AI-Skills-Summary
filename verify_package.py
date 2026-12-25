@@ -87,7 +87,8 @@ def write_manifest(root, files):
     for path in files:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         lines.append(digest + "  " + path.relative_to(root).as_posix())
-    (root / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with (root / "SHA256SUMS").open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write("\n".join(lines) + "\n")
     print("已生成 SHA256SUMS：{} 个文件".format(len(lines)))
 
 
