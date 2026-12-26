@@ -54,7 +54,7 @@
   - 排序：卡片前二在最前，其余按今日同概念涨停家数降序（板块涨幅接口可用时东财概念按当日涨幅）；`board_gains()` 在 `ulist`/`push2his` 全断连时**探测一次即返回**，不再逐板块重试卡住；`ulist` 板块键统一 `str(int(code))`（否则带前导零匹配不上）。
   - 前端：`compare_section.py` 输出 `concepts_all`（东财概念为空时 `tags` 也回退到它）、`build.py` 写入 `DETAIL`、`template.html` 新增「领涨概念（全量）N 个」区块（chip 可滚动、前二描边高亮、无概念隐藏），弹窗标签行不再只放前二概念。
   - 验收：`check.py` 增加全量概念一致性/超集/无重复/区块默认隐藏 + 太极股份「网约车、无人驾驶」锚点；`browser_check.py` 增加 chip 数 = payload、前二高亮、标签行不再放前二概念。12-21 基线：86 只、530 个唯一概念、全量 2317 条（此前仅东财约 1017 条）。
-- **新增 `concept-suppress`（概念压制）技能**：按当天连板天梯的「最全概念」分列，**同一概念 ≥2 只股票才保留、只有 1 只的概念整列剔除**；列头 `概念 · N 只 · 最高 X板`，列内按连板天数分组（高板在上）、组内按封单比降序；弹窗展示该股全部概念（chip 标「N 只」，≥2 只高亮）。输出 `概念压制_<YYYY-MM-DD>.html`（Windows 平铺 `~/Desktop/临时文件`，留档本技能 `pipeline/`），样式参考字母暗示。含 `check_concept_browser.py` 浏览器验收。12-21 基线：天梯 86 只、概念 530 个 → 保留 **333 列**、剔除单只概念 197 个、覆盖 86/86，最大列「人工智能」46 只。
+- **新增 `concept-suppress`（概念压制）技能**：按当天连板天梯的「最全概念」分列，**同一概念 ≥2 只股票才保留、只有 1 只的概念整列剔除**；列头 `概念 · N 只 · 最高 X板`，列内按连板天数分组（高板在上）、组内按封单比降序；弹窗展示该股全部概念（chip 标「N 只」，≥2 只高亮）。输出 `概念压制_<YYYY-MM-DD>.html`（Windows 平铺 `~/Desktop/临时文件`，macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`，留档本技能 `pipeline/`），样式参考字母暗示。含 `check_concept_browser.py` 浏览器验收。12-21 基线：天梯 86 只、概念 530 个 → 保留 **333 列**、剔除单只概念 197 个、覆盖 86/86，最大列「人工智能」46 只。
 - `fupan-a-share` 同步：封板时间线按五表执行（含「相似代码」）；梯队看板弹窗为全量概念；当时概念压制作为可选产出，**2026-12-24 起已并入复盘A股第 6 项**。
 
 ### 2026-12-16 更新
@@ -158,7 +158,7 @@ python install.py --with-deps
 
 ## 必须重新本地化
 
-- **桌面输出**：A 股脚本使用 `DESKTOP_DIR` 或 `REVIEW_DIR` 指定完整输出目录，不要照抄其他电脑路径。
+- **输出路径（按平台分流）**：Windows 平铺到 `~/Desktop/临时文件`（`DESKTOP_DIR` 或 `--out` 可覆盖）；macOS/Linux 归档到 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`（`REVIEW_DIR` 可覆盖复盘根目录，或 `--out` 指定固定目录）。不要照抄其他电脑路径。
 - **Python**：Windows 虚拟环境解释器为 `~/.dsh/skills/.venv/Scripts/python.exe`，Linux/macOS 为 `.venv/bin/python`。
 - **Chrome**：浏览器验收前安装 Chrome/Chromium，并将 `CHROME_BIN` 指向实际程序；不要默认添加 `--no-sandbox`。
 - **交易日**：`lianban-duizhao` 每日使用前更新 `fetch_kaipan.py` 的 `END/CUR_DATE`、`fetch_current.py` 的 `CUR_DATE`、`compare_section.py` 的 `CUR_DATE`。`END` 是前一交易日。
@@ -182,7 +182,7 @@ python3 promotion-predict/pipeline/check_promo.py --date 2026-12-25
 python3 promotion-predict/pipeline/check_promo_browser.py --date 2026-12-25
 
 # 有完整缓存时可运行 build.py、check.py、browser_check.py；
-# 运行前把 DESKTOP_DIR 指向临时验收目录，避免覆盖正式报告。
+# 运行前把输出目录指向临时验收目录（Windows 用 DESKTOP_DIR 或 --out；macOS/Linux 用 --out），避免覆盖正式报告。
 ```
 
 若有意修改了包内文件，先确认修改正确，再运行 `python verify_package.py --write-manifest` 重建哈希清单，随后再运行一次只读校验。

@@ -23,17 +23,17 @@
 ```powershell
 Set-Location "$HOME\.dsh\skills\concept-suppress\pipeline"
 $PY = "$HOME\.dsh\skills\.venv\Scripts\python.exe"
-$env:DESKTOP_DIR = "$HOME\Desktop\临时文件"
+# Windows 默认 ~/Desktop/临时文件（DESKTOP_DIR 可覆盖）；macOS/Linux 默认归档 ~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/（REVIEW_DIR 可覆盖复盘根目录）
 & $PY concept_suppress.py                    # 默认取 section_data.json 的 cur_date
 & $PY concept_suppress.py --date 2026-12-21
 & $PY check_concept_browser.py 20261221      # 浏览器验收（需 Chrome）
 ```
 
-参数：`--date`（默认缓存日期）、`--data-dir`（默认 `~/.dsh/skills/lianban-duizhao/pipeline`）、`--out`（默认 `~/Desktop/临时文件`）。
+参数：`--date`（默认缓存日期）、`--data-dir`（默认 `~/.dsh/skills/lianban-duizhao/pipeline`）、`--out`（默认 Windows `~/Desktop/临时文件`；macOS/Linux `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`；可用 `DESKTOP_DIR`/`REVIEW_DIR` 覆盖）。
 
 ## 输出
 
-- 主输出：`~/Desktop/临时文件/概念压制_<YYYY-MM-DD>.html`
+- 主输出：Windows 平铺 `~/Desktop/临时文件/概念压制_<YYYY-MM-DD>.html`；macOS/Linux `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/概念压制_<YYYY-MM-DD>.html`
 - 留档：`~/.dsh/skills/concept-suppress/pipeline/概念压制_<YYYY-MM-DD>.html`（与主输出 SHA-256 一致）
 
 ## 依赖

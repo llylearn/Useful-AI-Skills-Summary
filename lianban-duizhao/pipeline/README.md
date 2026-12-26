@@ -1,11 +1,11 @@
-# 梯队看板（Windows 本机版）
+# 梯队看板（跨平台版）
 
 技能触发词为「梯队看板」「今日梯队」「更新梯队看板」「连板天梯看板」，完整规范见 `../SKILL.md`（技能 id：`tidui-kanban`）。本目录路径仅为兼容封板时间线与字母暗示的共享缓存而保留。
 
 ## 当前产出
 
 - 只展示今日封至收盘股票，按连板高度降序分区，不再生成历史对照组。
-- 输出 `梯队看板_<YYYY-MM-DD>.html` 到 `~/Desktop/临时文件` 和本目录，双端 SHA-256 一致。
+- 输出 `梯队看板_<YYYY-MM-DD>.html` 到平台主目录（Windows 平铺 `~/Desktop/临时文件`；macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`）和本目录，双端 SHA-256 一致。
 - 卡片名称行右侧展示地域 tag，下一行展示老龙/指引/龙二，再下一行展示同首板输赢次数，随后为封单/成交/占比、领涨概念。
 - 弹窗展示老龙、指引、龙二周期；指引逐条附龙头地域与行业；最下方列出赢过/输过对手的名称、地域、行业、交手周期及今日天梯板位。
 
@@ -14,7 +14,7 @@
 ```powershell
 Set-Location "$HOME\.dsh\skills\lianban-duizhao\pipeline"
 $PY = "$HOME\.dsh\skills\.venv\Scripts\python.exe"
-$env:DESKTOP_DIR = "$HOME\Desktop\临时文件"
+# Windows 默认即 ~/Desktop/临时文件；macOS/Linux 默认归档 ~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/
 & $PY fetch_kaipan.py
 & $PY fetch_current.py
 & $PY compare_section.py

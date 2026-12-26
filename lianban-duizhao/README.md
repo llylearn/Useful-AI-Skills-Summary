@@ -31,7 +31,8 @@
 ```powershell
 Set-Location "$HOME\.dsh\skills\lianban-duizhao\pipeline"
 $PY = "$HOME\.dsh\skills\.venv\Scripts\python.exe"
-$env:DESKTOP_DIR = "<你的输出目录>"
+# Windows：默认 ~/Desktop/临时文件（DESKTOP_DIR 可覆盖）
+# macOS/Linux：默认 ~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/（REVIEW_DIR 可覆盖复盘根目录）
 $env:CHROME_BIN = "<你的 Chrome 路径>"
 & $PY -m unittest -v test_leader_cycles.py
 & $PY build.py

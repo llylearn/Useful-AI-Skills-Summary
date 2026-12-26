@@ -35,10 +35,17 @@ def set_width(ws, width, ctr=[9000]):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", required=True)
-    ap.add_argument("--out", default=str(Path.home() / "Desktop" / "临时文件"))
+    ap.add_argument("--out", default=None, help="主输出目录；默认 Windows 桌面/临时文件，macOS/Linux 每日复盘/<年>/<N>月/<日>/")
     a = ap.parse_args()
     d = f"{a.date[:4]}-{a.date[4:6]}-{a.date[6:]}"
-    page = (Path(a.out).expanduser().resolve() / f"历史组合_{d}.html")
+    if a.out:
+        out_dir = Path(a.out).expanduser().resolve()
+    elif os.name == "nt":
+        out_dir = Path(os.environ.get("DESKTOP_DIR", str(Path.home() / "Desktop" / "临时文件"))).expanduser().resolve()
+    else:
+        root = Path(os.environ.get("REVIEW_DIR", str(Path.home() / "Documents" / "A" / "大A" / "每日复盘"))).expanduser()
+        out_dir = root / d[:4] / f"{int(d[5:7])}月" / str(int(d[8:10]))
+    page = out_dir / f"历史组合_{d}.html"
     assert page.exists(), f"缺文件 {page}"
     chrome = os.environ.get("CHROME_BIN") or shutil.which("chrome") or \
         r"C:\Program Files\Google\Chrome\Application\chrome.exe"

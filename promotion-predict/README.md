@@ -39,12 +39,12 @@
 ```powershell
 Set-Location "$HOME\.dsh\skills\promotion-predict\pipeline"
 $PY = "$HOME\.dsh\skills\.venv\Scripts\python.exe"
-& $PY render_promo.py --data ..\examples\晋级推测_2026-12-25.json --out "$HOME\Desktop"
-& $PY check_promo.py "$HOME\Desktop\晋级推测_2026-12-25.html" ..\examples\晋级推测_2026-12-25.json
-& $PY check_promo_browser.py "$HOME\Desktop\晋级推测_2026-12-25.html" ..\examples\晋级推测_2026-12-25.json
+& $PY render_promo.py --data ..\examples\晋级推测_2026-12-25.json
+& $PY check_promo.py "$HOME\Desktop\临时文件\晋级推测_2026-12-25.html" ..\examples\晋级推测_2026-12-25.json
+& $PY check_promo_browser.py "$HOME\Desktop\临时文件\晋级推测_2026-12-25.html" ..\examples\晋级推测_2026-12-25.json
 ```
 
-- `--out`：主输出目录；默认 Windows `~/Desktop/临时文件`；若四份复盘文件在桌面根目录，建议 `--out ~/Desktop` 与输入同目录。
+- `--out`：主输出目录；默认 Windows 平铺 `~/Desktop/临时文件`（`DESKTOP_DIR` 可覆盖），macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`（`REVIEW_DIR` 可覆盖复盘根目录）；若四份复盘文件在其它目录，用 `--out` 指定与输入同目录。
 - `--no-archive`：不复制到 `pipeline/` 留档目录。
 - 依赖：Python 3.8+ 标准库即可渲染/结构自检；浏览器自检需要 `websocket-client` 与本机 Chrome。
 

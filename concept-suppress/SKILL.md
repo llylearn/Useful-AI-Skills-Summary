@@ -46,11 +46,11 @@ cd "$HOME/.dsh/skills/concept-suppress/pipeline"
 |---|---|
 | `--date YYYY-MM-DD` | 目标交易日；默认取 `section_data.json` 的 `cur_date`，与缓存不一致直接报错 |
 | `--data-dir DIR` | `section_data.json` / `stock_extra.json` 所在目录，默认 `~/.dsh/skills/lianban-duizhao/pipeline` |
-| `--out DIR` | 主输出目录；默认 Windows `~/Desktop/临时文件`，其它系统 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`（用 `DESKTOP_DIR` 或 `--out` 覆盖） |
+| `--out DIR` | 主输出目录；默认 Windows 平铺 `~/Desktop/临时文件`（`DESKTOP_DIR` 可覆盖），macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`（`REVIEW_DIR` 可覆盖复盘根目录）；`--out` 覆盖为任意固定目录 |
 
 ## 三、输出
 
-- 主输出：`~/Desktop/临时文件/概念压制_<YYYY-MM-DD>.html`（Windows 平铺；`--out` / `DESKTOP_DIR` 可覆盖目录，文件名不变）。
+- 主输出：Windows 平铺 `~/Desktop/临时文件/概念压制_<YYYY-MM-DD>.html`（`DESKTOP_DIR` 可覆盖），macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`（`REVIEW_DIR` 可覆盖复盘根目录）；`--out` 可覆盖为任意固定目录，文件名不变。
 - 留档：`~/.dsh/skills/concept-suppress/pipeline/概念压制_<YYYY-MM-DD>.html`。
 - 双端 SHA-256 必须一致；同日重跑覆盖同名文件，不加 `_v2` 等后缀。
 

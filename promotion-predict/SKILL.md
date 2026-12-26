@@ -15,7 +15,7 @@ whenToUse: 用户说「晋级推测」「明天哪几个能晋级」「连板晋
 
 1. **数据基准日 D**：用户给定或最近一个已完成交易的 A 股交易日；必须能用四份文件（或对应缓存）还原当日封至收盘涨停池、封板质量、历史股性与字母分布。
 2. **推测目标日 T**：D 之后的下一个 A 股交易日（若 T 适逢周末/节假日，顺延到下一交易日，并在页面写明）。文件名用 **T**：`晋级推测_<T>.html`；页面同时写明“数据基准 D 收盘 / 推测目标 T”。
-3. **输入**（来自复盘A股同一天的四份产出，默认在 `~/Desktop/临时文件/` 或与当日复盘文件同目录）：
+3. **输入**（来自复盘A股同一天的四份产出，默认在平台复盘输出目录：Windows `~/Desktop/临时文件/`；macOS/Linux `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`，或与当日复盘文件同目录）：
    - `历史组合_<D>.html`（即「组合看板」）：看锚点股历史同身位日、是否本股走出 ≥5 板龙、封单比与领涨概念。
    - `字母暗示_<D>.html`：看单字母/两字母列里高标与“羊字辈”等名字抱团的集中度。
    - `概念压制_<D>.html`：看概念 × 连板层级矩阵，确认当日主线与跟风盘。
@@ -97,9 +97,9 @@ whenToUse: 用户说「晋级推测」「明天哪几个能晋级」「连板晋
 # Windows：在本地技能目录运行
 Set-Location "$HOME\.dsh\skills\promotion-predict\pipeline"
 $PY = "$HOME\.dsh\skills\.venv\Scripts\python.exe"
-& $PY render_promo.py --data ..\examples\晋级推测_2026-12-25.json --out "$HOME\Desktop"
-& $PY check_promo.py "$HOME\Desktop\晋级推测_2026-12-25.html" ..\examples\晋级推测_2026-12-25.json
-& $PY check_promo_browser.py "$HOME\Desktop\晋级推测_2026-12-25.html" ..\examples\晋级推测_2026-12-25.json
+& $PY render_promo.py --data ..\examples\晋级推测_2026-12-25.json
+& $PY check_promo.py "$HOME\Desktop\临时文件\晋级推测_2026-12-25.html" ..\examples\晋级推测_2026-12-25.json
+& $PY check_promo_browser.py "$HOME\Desktop\临时文件\晋级推测_2026-12-25.html" ..\examples\晋级推测_2026-12-25.json
 ```
 
 ```bash
@@ -111,7 +111,7 @@ cd "$HOME/.dsh/skills/promotion-predict/pipeline"
 | 参数 | 作用 |
 |---|---|
 | `--data FILE` | 推测数据 JSON；默认 `pipeline/promo_data.json` |
-| `--out DIR` | 主输出目录；默认 Windows `~/Desktop/临时文件`（`DESKTOP_DIR` 可覆盖），其它系统 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`；**若四份复盘文件在桌面根目录，优先 `--out ~/Desktop` 与输入同目录** |
+| `--out DIR` | 主输出目录；默认 Windows 平铺 `~/Desktop/临时文件`（`DESKTOP_DIR` 可覆盖），macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`（`REVIEW_DIR` 可覆盖复盘根目录）；**若四份复盘文件在其它目录，用 `--out` 指定与输入同目录** |
 | `--no-archive` | 不复制到 `pipeline/` 留档目录 |
 
 - 主输出：`晋级推测_<T>.html`；留档：`~/.dsh/skills/promotion-predict/pipeline/晋级推测_<T>.html`（与主输出 SHA-256 一致）。

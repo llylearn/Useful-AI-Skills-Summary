@@ -14,8 +14,8 @@ from pathlib import Path
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
-from build_seal_excel import (DESKTOP, code_similar_groups, event_text, minute_columns,
-                              select_large_leaks, timeline_minute)
+from build_seal_excel import (code_similar_groups, event_text, minute_columns,
+                              output_dir_for, select_large_leaks, timeline_minute)
 
 sys.stdout.reconfigure(encoding="utf-8")
 BASE = Path(__file__).resolve().parent
@@ -25,7 +25,7 @@ DATA = BASE / "seal_excel_data"
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--date", default=dt.date.today().strftime("%Y%m%d"))
-    parser.add_argument("--out", default=str(DESKTOP))
+    parser.add_argument("--out", default=None, help="主输出目录；默认按平台自动分流")
     args = parser.parse_args()
     date_iso = f"{args.date[:4]}-{args.date[4:6]}-{args.date[6:]}"
     payload = json.loads((DATA / f"events_{args.date}.json").read_text("utf-8"))
@@ -37,7 +37,7 @@ def main():
 
     filename = f"封板时间线_{date_iso}.xlsx"
     local = BASE / filename
-    desktop = Path(args.out).expanduser().resolve() / filename
+    desktop = (Path(args.out).expanduser().resolve() if args.out else output_dir_for(date_iso)) / filename
     with zipfile.ZipFile(local) as archive:
         assert archive.testzip() is None, "XLSX ZIP结构损坏"
     wb = load_workbook(local, data_only=False)

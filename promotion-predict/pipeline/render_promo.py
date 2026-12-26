@@ -19,7 +19,8 @@ from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 PIPELINE_DIR = Path(__file__).resolve().parent
-DEFAULT_OUT = Path(os.environ.get("DESKTOP_DIR", str(Path.home() / "Desktop" / "临时文件")))
+DEFAULT_OUT = Path(os.environ.get("DESKTOP_DIR", str(Path.home() / "Desktop" / "临时文件"))).expanduser()
+DEFAULT_ROOT = Path(os.environ.get("REVIEW_DIR", str(Path.home() / "Documents" / "A" / "大A" / "每日复盘"))).expanduser()
 
 REQUIRED_TOP = [
     "target_date", "data_date", "generated_at", "headline", "one_line",
@@ -604,7 +605,7 @@ def main():
         out_dir = DEFAULT_OUT
     else:
         y, m, d = [int(x) for x in target.split("-")]
-        out_dir = Path.home() / "Documents" / "A" / "大A" / "每日复盘" / str(y) / "{}月".format(m) / str(d)
+        out_dir = DEFAULT_ROOT / str(y) / "{}月".format(m) / str(d)
     out_dir = out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     dest = out_dir / "晋级推测_{}.html".format(target)

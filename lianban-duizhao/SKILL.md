@@ -14,7 +14,7 @@ whenToUse: 用户说「梯队看板」「今日梯队」「更新梯队看板」
 ## 一、固定交付
 
 - 文件名：`梯队看板_<YYYY-MM-DD>.html`，不加其他后缀。
-- 主输出：`~/Desktop/临时文件/`；可用 `DESKTOP_DIR` 覆盖目录，不能改文件名。
+- 主输出：Windows 平铺 `~/Desktop/临时文件/`（`DESKTOP_DIR` 可覆盖）；macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`（`REVIEW_DIR` 可覆盖复盘根目录）。`--out` 可覆盖为固定目录；文件名不变。
 - 留档：`~/.dsh/skills/lianban-duizhao/pipeline/` 同名文件。
 - 双端 SHA-256 必须一致；同日重跑覆盖同名文件。
 - 单文件 HTML，CSS/JS/弹窗数据全部内联，无外部字体、图片、脚本或请求。
@@ -24,7 +24,7 @@ whenToUse: 用户说「梯队看板」「今日梯队」「更新梯队看板」
 ```powershell
 Set-Location "$HOME\.dsh\skills\lianban-duizhao\pipeline"
 $PY = "$HOME\.dsh\skills\.venv\Scripts\python.exe"
-$env:DESKTOP_DIR = "$HOME\Desktop\临时文件"
+# Windows 默认输出 ~/Desktop/临时文件（可用 DESKTOP_DIR 覆盖）；macOS/Linux 默认归档 每日复盘/<年>/<N>月/<日>/
 $env:CHROME_BIN = "C:\Program Files\Google\Chrome\Application\chrome.exe"
 & $PY fetch_kaipan.py
 & $PY fetch_current.py

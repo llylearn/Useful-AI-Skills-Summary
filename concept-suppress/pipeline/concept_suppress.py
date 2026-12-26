@@ -6,7 +6,7 @@
                      封单比 seal_turnover_pct、首次封板 first_time、炸板 zbc、地域 region、行业 industry
   <data-dir>/stock_extra.json   targets[code].concepts_all：东财 F10 + 同花顺概念题材 + 大智慧概念板块
                      合并去重后的全量概念
-输出：单文件 HTML（样式参考字母暗示），主输出 ~/Desktop/临时文件/概念压制_<YYYY-MM-DD>.html，留档本目录。
+输出：单文件 HTML（样式参考字母暗示）；Windows 平铺 ~/Desktop/临时文件/，macOS/Linux 归档 每日复盘/<年>/<N>月/<日>/；留档本目录。
 """
 import argparse
 import datetime as dt
@@ -24,7 +24,17 @@ sys.stdout.reconfigure(encoding="utf-8")
 BASE = Path(__file__).resolve().parent
 SKILLS_ROOT = BASE.parent.parent                       # ~/.dsh/skills
 DEFAULT_DATA = SKILLS_ROOT / "lianban-duizhao" / "pipeline"
-DESKTOP = Path(os.environ.get("DESKTOP_DIR", str(Path.home() / "Desktop" / "临时文件")))
+WINDOWS = os.name == "nt"
+DESKTOP = Path(os.environ.get("DESKTOP_DIR", str(Path.home() / "Desktop" / "临时文件"))).expanduser()
+REVIEW_ROOT = Path(os.environ.get("REVIEW_DIR", str(Path.home() / "Documents" / "A" / "大A" / "每日复盘"))).expanduser()
+
+
+def review_dir(date_iso):
+    """Windows 平铺到桌面/临时文件；macOS/Linux 归档到 每日复盘/<年>/<N>月/<日>/。"""
+    if WINDOWS:
+        return DESKTOP
+    year, month, day = date_iso.split("-")
+    return REVIEW_ROOT / year / f"{int(month)}月" / str(int(day))
 
 CSS = """
 *{box-sizing:border-box}
@@ -279,7 +289,7 @@ def main():
     page = build_html(date_iso, rows, concept_cols, concept_counts,
                       len(concept_counts), n_singletons, ts)
 
-    out_dir = Path(args.out).expanduser() if args.out else DESKTOP
+    out_dir = Path(args.out).expanduser() if args.out else review_dir(date_iso)
     out_dir = out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     name = f"概念压制_{date_iso}.html"

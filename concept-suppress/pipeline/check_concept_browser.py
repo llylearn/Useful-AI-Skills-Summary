@@ -57,7 +57,12 @@ def main():
     iso = f"{date[:4]}-{date[4:6]}-{date[6:]}"
     page = BASE / f"概念压制_{iso}.html"
     if not page.exists():
-        page = Path.home() / "Desktop" / "临时文件" / f"概念压制_{iso}.html"
+        if os.name == "nt":
+            out_dir = Path(os.environ.get("DESKTOP_DIR", str(Path.home() / "Desktop" / "临时文件"))).expanduser()
+        else:
+            root = Path(os.environ.get("REVIEW_DIR", str(Path.home() / "Documents" / "A" / "大A" / "每日复盘"))).expanduser()
+            out_dir = root / iso[:4] / f"{int(iso[5:7])}月" / str(int(iso[8:10]))
+        page = out_dir / f"概念压制_{iso}.html"
     if not page.exists():
         raise SystemExit(f"缺少页面 概念压制_{iso}.html")
     if not CHROME:

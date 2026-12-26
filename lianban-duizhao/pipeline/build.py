@@ -10,7 +10,17 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
 BASE = Path(__file__).resolve().parent
+WINDOWS = os.name == "nt"
 DESKTOP = Path(os.environ.get("DESKTOP_DIR", str(Path.home() / "Desktop" / "临时文件"))).expanduser()
+REVIEW_ROOT = Path(os.environ.get("REVIEW_DIR", str(Path.home() / "Documents" / "A" / "大A" / "每日复盘"))).expanduser()
+
+
+def output_dir_for(date_iso):
+    """Windows 平铺到桌面/临时文件；macOS/Linux 归档到 每日复盘/<年>/<N>月/<日>/。"""
+    if WINDOWS:
+        return DESKTOP
+    year, month, day = date_iso.split("-")
+    return REVIEW_ROOT / year / f"{int(month)}月" / str(int(day))
 
 
 def esc(value):
@@ -211,8 +221,9 @@ def main():
         output = output.replace(key, value)
     local = BASE / f"梯队看板_{date}.html"
     local.write_text(output, "utf-8")
-    DESKTOP.mkdir(parents=True, exist_ok=True)
-    dest = DESKTOP / local.name
+    out_dir = output_dir_for(date)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dest = out_dir / local.name
     shutil.copy2(local, dest)
     digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
     assert digest(local) == digest(dest), "归档 hash 不一致"

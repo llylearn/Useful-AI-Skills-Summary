@@ -67,7 +67,7 @@ whenToUse: 用户说「封板时间线」「更新封板时间线」「生成封
 
 ### 双端输出
 
-- 主输出：`~/Desktop/临时文件/封板时间线_<YYYY-MM-DD>.xlsx`；可用 `DESKTOP_DIR` 或 `--out` 覆盖目录，但不能改变文件名。
+- 主输出：Windows 平铺 `~/Desktop/临时文件/封板时间线_<YYYY-MM-DD>.xlsx`（`DESKTOP_DIR` 可覆盖）；macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`（`REVIEW_DIR` 可覆盖复盘根目录）。`--out` 可覆盖目录，但不能改变文件名。
 - 留档：`~/.dsh/skills/lianban-duizhao/pipeline/封板时间线_<YYYY-MM-DD>.xlsx`。
 - 两边 SHA-256 必须一致。
 - 旧版 HTML `封板时间线_<date>.html` 不是本 skill 的 Excel 主交付，不能用它替代。
@@ -103,9 +103,9 @@ whenToUse: 用户说「封板时间线」「更新封板时间线」「生成封
 ```powershell
 Set-Location "$HOME\.dsh\skills\lianban-duizhao\pipeline"
 $PY = "$HOME\.dsh\skills\.venv\Scripts\python.exe"
-$env:DESKTOP_DIR = "$HOME\Desktop\临时文件"
-& $PY build_seal_excel.py --date 20261123 --out "$HOME\Desktop\临时文件"
-& $PY check_seal_excel.py --date 20261123 --out "$HOME\Desktop\临时文件"
+# Windows 默认 ~/Desktop/临时文件；macOS/Linux 默认 ~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/
+& $PY build_seal_excel.py --date 20261123
+& $PY check_seal_excel.py --date 20261123
 ```
 
 实际执行时将 `--date` 换成目标交易日，格式 `yyyyMMdd`；输出文件名自动使用 `yyyy-mm-dd`。
@@ -113,8 +113,8 @@ $env:DESKTOP_DIR = "$HOME\Desktop\临时文件"
 ### 已有完整缓存，只重建
 
 ```powershell
-& $PY build_seal_excel.py --date 20261123 --no-fetch --out "$HOME\Desktop\临时文件"
-& $PY check_seal_excel.py --date 20261123 --out "$HOME\Desktop\临时文件"
+& $PY build_seal_excel.py --date 20261123 --no-fetch
+& $PY check_seal_excel.py --date 20261123
 ```
 
 ### 龙头联动断言（改 seal_linkage.py 后必跑）
@@ -126,7 +126,7 @@ $env:DESKTOP_DIR = "$HOME\Desktop\临时文件"
 ### 东财逐笔限流
 
 ```powershell
-& $PY build_seal_excel.py --date 20261123 --tick-source tencent --out "$HOME\Desktop\临时文件"
+& $PY build_seal_excel.py --date 20261123 --tick-source tencent
 ```
 
 - 已缓存逐笔直接复用，缺失部分走腾讯。

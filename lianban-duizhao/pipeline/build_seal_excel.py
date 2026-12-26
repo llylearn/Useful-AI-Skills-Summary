@@ -29,7 +29,17 @@ import seal_linkage
 sys.stdout.reconfigure(encoding="utf-8")
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "seal_excel_data"
-DESKTOP = Path(os.environ.get("DESKTOP_DIR", str(Path.home() / "Desktop" / "临时文件")))
+WINDOWS = os.name == "nt"
+DESKTOP = Path(os.environ.get("DESKTOP_DIR", str(Path.home() / "Desktop" / "临时文件"))).expanduser()
+REVIEW_ROOT = Path(os.environ.get("REVIEW_DIR", str(Path.home() / "Documents" / "A" / "大A" / "每日复盘"))).expanduser()
+
+
+def output_dir_for(date_iso):
+    """Windows 平铺到桌面/临时文件；macOS/Linux 归档到 每日复盘/<年>/<N>月/<日>/。"""
+    if WINDOWS:
+        return DESKTOP
+    year, month, day = date_iso.split("-")
+    return REVIEW_ROOT / year / f"{int(month)}月" / str(int(day))
 UT = "7eea3edcaed734bea9cbfc24409ed989"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -929,7 +939,7 @@ def main():
     parser.add_argument("--date", default=dt.date.today().strftime("%Y%m%d"))
     parser.add_argument("--no-fetch", action="store_true")
     parser.add_argument("--tick-source", choices=["auto", "tencent"], default="auto")
-    parser.add_argument("--out", default=str(DESKTOP))
+    parser.add_argument("--out", default=None, help="主输出目录；默认 Windows 桌面/临时文件，macOS/Linux 每日复盘/<年>/<N>月/<日>/")
     args = parser.parse_args()
     date_iso = f"{args.date[:4]}-{args.date[4:6]}-{args.date[6:]}"
     previous_date, previous_lbs = previous_trading_date(date_iso)
@@ -997,7 +1007,7 @@ def main():
     events_path.write_text(json.dumps({"date": date_iso, "pools": {"zt": len(pools["zt"]), "zb": len(pools["zb"]),
                                                                   "overlap": pools["overlap"]},
                                        "stocks": records, "linkage": link_stat}, ensure_ascii=False), "utf-8")
-    out_dir = Path(args.out).expanduser().resolve()
+    out_dir = (Path(args.out).expanduser().resolve() if args.out else output_dir_for(date_iso))
     out_dir.mkdir(parents=True, exist_ok=True)
     desktop = out_dir / filename
     shutil.copy2(local, desktop)

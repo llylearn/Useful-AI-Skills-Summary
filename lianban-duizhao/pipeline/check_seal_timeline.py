@@ -13,7 +13,7 @@ from pathlib import Path
 
 import websocket
 from browser_check import CHROME, ev, set_width
-from build_seal_timeline import DESKTOP
+from build_seal_timeline import output_dir_for
 
 sys.stdout.reconfigure(encoding="utf-8")
 BASE = Path(__file__).resolve().parent
@@ -45,7 +45,7 @@ def main():
     assert "按今日涨停股的首次封板时间升序" not in page, "仍残留首封时间线旧口径"
     assert not re.search(r'<(?:script|img|link)[^>]+(?:src|href)=["\']https?://', page), "存在外部依赖"
     digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
-    desktop = DESKTOP / filename
+    desktop = output_dir_for(pool["date"]) / filename
     assert desktop.exists() and digest(page_path) == digest(desktop), "桌面与项目归档不一致"
     print(f"Python 自检通过：{len(stocks)} 只，最后封板时间逐行一致、升序，双端哈希一致")
 
