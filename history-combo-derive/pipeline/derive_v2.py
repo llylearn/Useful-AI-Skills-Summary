@@ -353,12 +353,24 @@ tr:nth-child(even) td{background:#fafbfd}
 .dr i{font-style:normal;font-size:10.5px;color:#9aa6b6;font-weight:400}
 .dr .tb{display:inline-block;background:#dc2626;color:#fff;border-radius:4px;padding:0 5px;margin-left:5px;font-size:10px;font-weight:700;font-style:normal;white-space:nowrap}
 table tr.sep td{background:#4472C4;height:9px;padding:0;border:none}
+.push{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:14px}
+.push .ph{font-size:12.5px;font-weight:800;color:#172033;margin-bottom:7px}
+.push .ph span{font-size:11px;font-weight:400;color:var(--mut);margin-left:8px}
+.push .pl{display:flex;flex-wrap:wrap;gap:8px}
+.push .pi{display:inline-flex;align-items:baseline;gap:6px;flex-wrap:wrap;background:#fff7ed;border:1px solid #ffedd5;border-radius:8px;padding:5px 9px;font-size:12px;max-width:100%}
+.push .pi b{color:#c2410c;font-size:11px}
+.push .pi .pn{font-weight:800;color:#1f2937}
+.push .pi em{font-style:normal;font-weight:800;color:#c2410c;font-variant-numeric:tabular-nums}
+.push .pi .plb{display:inline-block;background:#fee2e2;color:#b91c1c;border-radius:4px;padding:0 4px;font-size:10px;font-weight:700;white-space:nowrap}
+.push .pi i{font-style:normal;font-size:10.5px;color:#9aa6b6}
 .none{color:var(--mut)}
 .foot{color:var(--mut);font-size:11px;margin-top:16px;line-height:1.8}
 @media (max-width:640px){body{padding:10px}.stats{gap:6px}.stat{min-width:90px;padding:6px 10px}table{table-layout:fixed}th.c1{width:29%}th.c2{width:26%}th.c3{width:45%}td{overflow-wrap:anywhere}.date{white-space:normal}.dr{max-width:100%;white-space:normal;overflow-wrap:anywhere}.dr i{overflow-wrap:anywhere}}
 """
 
-SEC_TITLE = {1: "一、首板组（今日首板票）", 2: "二、二板组（今日二板票）", 3: "三、三板组（今日三板票）"}
+SECTION_ORDER = (3, 2, 1)   # 页面三组顺序：三板组 → 二板组 → 首板组（首板在最下面）
+SEC_TITLE = {1: "首板组（今日首板票）", 2: "二板组（今日二板票）", 3: "三板组（今日三板票）"}
+CN_NUM = "一二三"
 
 
 def money(v):
@@ -409,6 +421,29 @@ def dragon_cell(dragons, concept_map, region_map, today_lb):
     return "".join(chips)
 
 
+def push_rank(sections):
+    """被锚点股推最多的龙：同一只龙被多少只今日锚点股的历史同身位行列出来（按锚点股去重）。
+    返回 [(rank, code, info)]，只取前 3 个名次（并列照列）。"""
+    d = {}
+    for n in (1, 2, 3):
+        for r in sections.get(n) or []:
+            for day in (r["days"] or []):
+                for g in day["dragons"]:
+                    it = d.setdefault(g["code"], {"name": g["name"], "anchors": set(), "top": 0, "label": ""})
+                    it["anchors"].add(r["code"])
+                    if g["top"] > it["top"]:
+                        it["top"] = g["top"]
+                        it["label"] = f'{g["tier"]}{g["board"]}板→{g["top"]}板'
+    rows = sorted(d.items(), key=lambda kv: (-len(kv[1]["anchors"]), kv[1]["name"]))
+    counts = sorted({len(v["anchors"]) for _, v in rows}, reverse=True)[:3]
+    out = []
+    for code, it in rows:
+        n = len(it["anchors"])
+        if n in counts:
+            out.append((counts.index(n) + 1, code, it))
+    return out
+
+
 def render(date_dash, n_board, sections, stats, today_counts, extras, concept_map, region_map,
            today_lb):
     parts = ["<!doctype html><html lang=zh><head><meta charset=utf-8>",
@@ -423,9 +458,26 @@ def render(date_dash, n_board, sections, stats, today_counts, extras, concept_ma
              (f"{stats['never']}", "近两年未到过同身位")]
     parts.append('<div class="stats">' + "".join(
         f'<div class="stat"><b>{a}</b><span>{b}</span></div>' for a, b in cards) + "</div>")
-    for n in (1, 2, 3):
+    push_items = []
+    for rank, code, it in push_rank(sections):
+        suffix = []
+        if region_map.get(code):
+            suffix.append(region_map[code])
+        cc = concept_map.get(code) or []
+        if cc:
+            suffix.append("·".join(cc))
+        lb_now = today_lb.get(code)
+        now = f'<span class="plb">今日{lb_now}板</span>' if lb_now else ""
+        push_items.append(
+            f'<span class="pi"><b>第{rank}</b><span class="pn">{it["name"]}</span>'
+            f'<span class="plb">{it["label"]}</span><em>{len(it["anchors"])} 只锚点股</em>{now}'
+            + (f'<i>｜{"｜".join(suffix)}</i>' if suffix else "") + "</span>")
+    parts.append('<div class="push"><div class="ph">被锚点股推最多的龙 · TOP3'
+                 '<span>同一只龙被多少只今日锚点股的历史同身位行列出来（按锚点股去重，同一锚点多日列同一只龙只计 1）；按只数降序，并列照列</span></div>'
+                 '<div class="pl">' + ("".join(push_items) or '<span class="none">无</span>') + "</div></div>")
+    for idx, n in enumerate(SECTION_ORDER):
         rows = sections.get(n) or []
-        parts.append(f'<h2>{SEC_TITLE[n]}<em>锚点 {n_board[n]} 只 · 表格 {len(rows)} 行</em></h2>')
+        parts.append(f'<h2>{CN_NUM[idx]}、{SEC_TITLE[n]}<em>锚点 {n_board[n]} 只 · 表格 {len(rows)} 行</em></h2>')
         parts.append('<table><tr><th class="c1">今日锚点股</th><th class="c2">历史同身位日</th>'
                      '<th class="c3">走出 ≥5 连板的龙（身位·当日板位→最高连板）</th></tr>')
         for ri, r in enumerate(rows):
@@ -454,6 +506,7 @@ def render(date_dash, n_board, sections, stats, today_counts, extras, concept_ma
                  "封单比 = 收盘封单额 ÷ 全天成交额（与梯队看板同口径）；"
                  "领涨概念 = F10 所属概念板块按今日涨幅取前二（与梯队看板同口径，历史龙同口径补齐）；"
                  "地域 = 东财 F10 注册地省份（与梯队看板同口径）；"
+                 "被锚点股推最多的龙 = 同一只龙被多少只今日锚点股的历史同身位行列出来（按锚点股去重，同一锚点多日列同一只龙只计 1），TOP3 按只数降序、并列照列；"
                  "北交所历史源未覆盖，不参与。历史结果不是对今天的预测，不构成投资建议。</div>")
     parts.append("</body></html>")
     return "".join(parts)
@@ -530,10 +583,14 @@ def main():
     print(f"留档 {os.path.join(out_dir, fname)}")
     print("SHA256", h1)
     print("hash 一致" if h1 == h2 else "hash 不一致 ✗")
-    for n in (1, 2, 3):
+    for n in SECTION_ORDER:
         rows = sections.get(n) or []
         dragons = sum(len(d["dragons"]) for r in rows for d in (r["days"] or []))
         print(f"{n}板组：锚点 {n_board[n]} 只，行 {len(rows)}，龙 {dragons} 条")
+    pr = push_rank(sections)
+    print("被锚点股推最多的龙 TOP3：" + ("；".join(
+        f"第{rank} {it['name']}({code}) {len(it['anchors'])} 只锚点股 {it['label']}"
+        for rank, code, it in pr) or "无"))
 
 
 if __name__ == "__main__":

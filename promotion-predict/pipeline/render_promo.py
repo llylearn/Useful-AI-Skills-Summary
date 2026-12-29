@@ -19,12 +19,11 @@ from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 PIPELINE_DIR = Path(__file__).resolve().parent
-DEFAULT_OUT = Path(os.environ.get("DESKTOP_DIR", str(Path.home() / "Desktop" / "临时文件"))).expanduser()
-DEFAULT_ROOT = Path(os.environ.get("REVIEW_DIR", str(Path.home() / "Documents" / "A" / "大A" / "每日复盘"))).expanduser()
+DEFAULT_OUT = Path(os.environ.get("DESKTOP_DIR", str(Path.home() / "Desktop" / "临时文件")))
 
 REQUIRED_TOP = [
     "target_date", "data_date", "generated_at", "headline", "one_line",
-    "ladder", "results", "stocks", "calendar", "market", "reasoning",
+    "ladder", "results", "stocks", "calendar", "market", "outer_weights", "reasoning",
     "scoring", "verify", "risks", "sources", "disclaimer",
 ]
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -55,6 +54,10 @@ def validate(data):
             die("{} 必须是 YYYY-MM-DD".format(key))
     if data["target_date"] <= data["data_date"]:
         die("target_date 必须晚于 data_date")
+    if not re.search(r"\d{1,2}:\d{2}", str(data["generated_at"])):
+        die("generated_at 必须包含具体时间（HH:MM）")
+    if not re.search(r"盘前|盘中|盘后|早盘|尾盘|晚间|收盘|午后|午间", str(data["generated_at"])):
+        die("generated_at 必须标注时段（盘前/盘中/盘后等）")
     if not isinstance(data["ladder"], dict):
         die("ladder 必须是对象")
     results = data["results"]
@@ -96,6 +99,17 @@ def validate(data):
                 die("market.{} 缺少 {}".format(key, field))
         if not isinstance(block["points"], list):
             die("market.{}.points 必须是数组".format(key))
+    weights = data["outer_weights"]
+    if not isinstance(weights, dict):
+        die("outer_weights 必须是对象：us / kr / jp / note")
+    for key in ("us", "kr", "jp"):
+        val = weights.get(key)
+        if isinstance(val, bool) or not isinstance(val, int) or val <= 0:
+            die("outer_weights.{} 必须是正整数".format(key))
+    if not (weights["us"] > weights["kr"] > weights["jp"]):
+        die("outer_weights 必须满足 美股 > 韩国 > 日本（默认 5 > 3 > 2，日本最低）")
+    if (weights["us"], weights["kr"], weights["jp"]) != (5, 3, 2) and not str(weights.get("note", "")).strip():
+        die("调整默认外盘权重 5:3:2 时必须在 outer_weights.note 写明理由")
     if not isinstance(data["reasoning"], list) or not data["reasoning"]:
         die("reasoning 必须是非空数组")
     for step in data["reasoning"]:
@@ -278,16 +292,20 @@ def render(data):
         for c in data["calendar"]
     )
     market = data["market"]
+    outer = data["outer_weights"]
+    outer_note = str(outer.get("note") or
+                     "美股最高、日本最低；A 股次日题材炒作常模仿外盘热门板块与走势，信号冲突时按权重取舍。")
 
-    def market_card(title, key, cls):
+    def market_card(title, key, cls, weight_badge=""):
         block = market[key]
         pts = ul(block.get("points", []), "market-points")
+        badge = '<span class="mc-weight">{}</span>'.format(esc(weight_badge)) if weight_badge else ""
         return (
             '<article class="market-card {cls}"><div class="mc-top"><h4>{title}</h4>'
-            '<span class="mc-date">{date}</span></div><div class="mc-headline">{headline}</div>'
+            '{badge}<span class="mc-date">{date}</span></div><div class="mc-headline">{headline}</div>'
             '{pts}<div class="implication"><b>映射到 A 股：</b>{imp}</div></article>'
         ).format(
-            title=esc(title), cls=cls, date=esc(block["date"]), headline=esc(block["headline"]),
+            title=esc(title), cls=cls, badge=badge, date=esc(block["date"]), headline=esc(block["headline"]),
             pts=pts, imp=rich(block["implication"]),
         )
 
@@ -432,6 +450,9 @@ section>h2 em{{font-style:normal;font-size:12px;color:var(--mut);font-weight:500
 .step-points{{margin:0;padding-left:18px}}
 .step-points li{{font-size:12.5px;line-height:1.8;margin:3px 0;overflow-wrap:anywhere}}
 .table-wrap{{overflow-x:auto;max-width:100%;border:1px solid var(--line);border-radius:11px;margin:8px 0 16px;background:var(--card)}}
+.weight-note{{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;background:var(--blue-bg);border:1px solid var(--blue-line);border-radius:11px;padding:10px 13px;margin:0 0 14px;font-size:12.5px;line-height:1.7;color:#1E3A8A}}
+.weight-note b{{color:#1D4ED8;white-space:nowrap}}
+.weight-note span{{color:var(--mut);font-size:11.5px;flex:1 1 260px;min-width:0;overflow-wrap:anywhere}}
 table{{width:100%;border-collapse:collapse;min-width:680px}}
 th{{background:#172033;color:#fff;font-size:11.5px;text-align:left;padding:9px 10px;white-space:nowrap}}
 td{{border-top:1px solid var(--line);padding:9px 10px;font-size:12px;line-height:1.7;vertical-align:top;overflow-wrap:anywhere}}
@@ -442,6 +463,7 @@ td.weight{{white-space:nowrap;color:var(--red);font-weight:800}}
 .mc-top{{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;align-items:baseline}}
 .mc-top h4{{font-size:14px}}
 .mc-date{{font-size:11px;color:var(--mut);white-space:normal}}
+.mc-weight{{background:var(--blue-bg);border:1px solid var(--blue-line);color:#1D4ED8;border-radius:999px;padding:1px 9px;font-size:11px;font-weight:800;white-space:nowrap}}
 .mc-headline{{font-size:12.5px;font-weight:700;color:#172033;margin:5px 0 4px;line-height:1.7}}
 .market-points{{margin:0;padding-left:17px}}
 .market-points li{{font-size:12px;line-height:1.75;margin:2px 0;overflow-wrap:anywhere}}
@@ -504,7 +526,7 @@ td.weight{{white-space:nowrap;color:var(--red);font-weight:800}}
 <main>
 <section id="results">
   <h2>一、结果<em>先给结论：谁最可能晋级，谁默认回避</em></h2>
-  <p class="section-lead">按 12-24 收盘天梯推演 12-25（下一 A 股交易日）的连板晋级：核心 / 条件 / 回避三档。主观概率只用于排序，不是精确预测。</p>
+  <p class="section-lead">按 {data_date} 收盘天梯推演下一 A 股交易日 {target}{target_wd_disp} 的连板晋级：核心 / 条件 / 回避三档。主观概率只用于排序，不是精确预测。</p>
   {results_html}
 </section>
 
@@ -528,6 +550,7 @@ td.weight{{white-space:nowrap;color:var(--red);font-weight:800}}
     <thead><tr><th>市场</th><th>实际日期 / 时段</th><th>状态</th><th>核对说明</th></tr></thead>
     <tbody>{calendar_rows}</tbody>
   </table></div>
+  <div class="weight-note"><b>外盘权重：</b>美股 {weight_us} &gt; 韩国 {weight_kr} &gt; 日本 {weight_jp}<span>{outer_note}</span></div>
 
   <div class="sub-head"><h3>外围映射与抱团行为</h3><span>美股 / 日韩 / 资金抱团 / 流动性</span></div>
   <div class="market-grid">
@@ -573,8 +596,11 @@ td.weight{{white-space:nowrap;color:var(--red);font-weight:800}}
         stock_blocks_html="".join(stock_blocks), watch_html=watch_html,
         summary_lead=rich(data.get("summary_lead") or data["one_line"]),
         steps=steps, calendar_rows=calendar_rows,
-        us_card=market_card("美股（最近交易日）", "us", "us"),
-        jpkr_card=market_card("日经 / 韩国（开市或休市）", "jpkr", "jpkr"),
+        weight_us=esc(outer["us"]), weight_kr=esc(outer["kr"]), weight_jp=esc(outer["jp"]),
+        outer_note=esc(outer_note),
+        us_card=market_card("美股（最近交易日）", "us", "us", "权重 {}（最高）".format(outer["us"])),
+        jpkr_card=market_card("日经 / 韩国（开市或休市）", "jpkr", "jpkr",
+                              "韩国 {} / 日本 {}（日本最低）".format(outer["kr"], outer["jp"])),
         herding_card=market_card("A 股抱团行为", "herding", "herding"),
         liquidity_card=market_card("流动性与量能", "liquidity", "liquidity"),
         scoring_rows=scoring_rows, verify_items=verify_items, risk_items=risk_items,
@@ -605,7 +631,7 @@ def main():
         out_dir = DEFAULT_OUT
     else:
         y, m, d = [int(x) for x in target.split("-")]
-        out_dir = DEFAULT_ROOT / str(y) / "{}月".format(m) / str(d)
+        out_dir = Path.home() / "Documents" / "A" / "大A" / "每日复盘" / str(y) / "{}月".format(m) / str(d)
     out_dir = out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     dest = out_dir / "晋级推测_{}.html".format(target)
@@ -617,6 +643,8 @@ def main():
     print("结果 {} / 条件 {} / 回避 {}；个股卡片 {} 只；推测思路 {} 步".format(
         len(data["results"]["core"]), len(data["results"]["secondary"]),
         len(data["results"].get("avoid", [])), len(data["stocks"]), len(data["reasoning"])))
+    print("外盘权重：美股 {} > 韩国 {} > 日本 {}（日本最低）".format(
+        data["outer_weights"]["us"], data["outer_weights"]["kr"], data["outer_weights"]["jp"]))
     archive_note = "跳过留档（--no-archive）"
     if not args.no_archive:
         archive = PIPELINE_DIR / dest.name

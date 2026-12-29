@@ -4,7 +4,7 @@
 
 用法：
   python check_promo_browser.py [html] [json]
-  python check_promo_browser.py --date 2026-12-25
+  python check_promo_browser.py --date 2026-12-28
 未给参数时读取 ../examples/ 下最新的晋级推测_*.json 与同名 HTML。
 
 检查：
@@ -12,6 +12,7 @@
 - 版式顺序：结果区（#results）在个股区（#stocks）之前，个股区在总结区（#summary）之前
 - 结果卡 / 个股卡数量与 JSON 一致；导航锚点全部存在
 - 无外部资源；来源链接数量与 JSON 一致
+- 外盘权重条与美股/日韩权重徽标存在且与 JSON outer_weights 一致
 - 页面可离线加载（file://）
 """
 from __future__ import annotations
@@ -138,6 +139,8 @@ def main():
             ext: document.querySelectorAll('script,link,img,iframe,video,audio,source').length,
             sources: document.querySelectorAll('ol.sources a[href^="http"]').length,
             calendar: !!document.querySelector('#calendar'),
+            weightNote: (document.querySelector('.weight-note') || {}).textContent || '',
+            mcWeights: [...document.querySelectorAll('.mc-weight')].map(x => x.textContent.trim()),
             summaryText: document.getElementById('summary') ? document.getElementById('summary').textContent : '',
             h2: [...document.querySelectorAll('section > h2')].map(h => h.textContent.trim().slice(0, 20)),
           };
@@ -153,6 +156,13 @@ def main():
         assert info["navOk"], "导航锚点存在无效链接"
         assert info["calendar"], "缺少 #calendar 锚点"
         assert "推测思路" in info["summaryText"] and "日历核对" in info["summaryText"], "总结区缺少“推测思路/日历核对”"
+        w = data["outer_weights"]
+        weight_line = "美股 {} > 韩国 {} > 日本 {}".format(w["us"], w["kr"], w["jp"])
+        assert "外盘权重" in info["weightNote"] and weight_line in info["weightNote"], "外盘权重条缺失或与 JSON 不一致"
+        assert len(info["mcWeights"]) == 2, "美股/日韩卡片权重徽标数量 {} != 2".format(len(info["mcWeights"]))
+        assert "权重 {}（最高）".format(w["us"]) in info["mcWeights"], "美股卡片缺少权重徽标"
+        assert "韩国 {} / 日本 {}（日本最低）".format(w["kr"], w["jp"]) in info["mcWeights"], "日韩卡片缺少权重徽标"
+        print("外盘权重条 + 美股/日韩权重徽标 ✓（{}）".format(weight_line))
         print("结构/顺序/无外部资源/卡片数/来源数 ✓（{} 张结果卡，{} 张个股卡）".format(info["pickCards"], info["stockCards"]))
 
         for w in (1440, 390):

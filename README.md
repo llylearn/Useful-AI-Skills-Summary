@@ -1,6 +1,6 @@
 # Useful AI Skills Summary
 
-整理日期：2026-11-11（2026-12-25 更新）。此包汇总当前使用的 **14 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
+整理日期：2026-11-11（2026-12-29 更新）。此包汇总当前使用的 **14 个 Skill 目录**，每个技能都有独立目录、完整 `SKILL.md`、中文 `README.md`，以及运行所需的脚本、模板、依赖清单或离线数据。
 
 ## 技能总览
 
@@ -11,15 +11,28 @@
 | `smart-sensing-youth-post` | “青年突击队推文”“智能感知项目宣传稿” | 无；事实不足时标【待补充】 |
 | `weekly-report` | 提供工作记录并要求“生成个人周报” | 无；仅明确要求时写 TXT |
 | `market-analysis` | **“市场分析”**，默认聚焦科技、能源相关行业/主业，主板非ST、总市值≤1000亿元、近5年复权分位≤25%，输出单文件 HTML | Python 3.9+ 标准库；最新行情需网络（腾讯前复权日线接口） |
-| `history-combo-derive` | **“历史组合”“组合看板”**，以今日首/二/三板为锚点，找近两年同身位历史日与走出 ≥5 连板的龙 | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json` 与当日 `section_data.json` |
+| `history-combo-derive` | **“历史组合”“组合看板”**，以今日首/二/三板为锚点，找近两年同身位历史日与走出 ≥5 连板的龙（顺序 三板组→二板组→首板组，**首板在最下面**）；含“被锚点股推最多的龙 TOP3” | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json` 与当日 `section_data.json` |
 | `lianban-duizhao` | 技能 id 为 **`tidui-kanban`**；“梯队看板”“今日梯队”，只保留今日梯队，含老龙/指引/龙二及周期弹窗 | Python 3.8+、requests、websocket-client、chardet、openpyxl；最新数据需网络，验收需 Chrome |
-| `letter-hint` | “字母暗示”“名称暗示”，封板与炸板股按拼音首字母和两字母组合归类，炸板默认隐藏、可切换显示 | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
+| `letter-hint` | “字母暗示”“名称暗示”，封板与炸板股按拼音首字母和两字母组合归类，炸板默认隐藏、可切换显示；个股带**暗示数**（命中各列股票只数之和，不是命中列数）+ 页头 **暗示数 TOP5** | Python 3.8+、requests、pypinyin、websocket-client；最新数据需网络，验收需 Chrome |
 | `fupan-a-share` | **“复盘A股”**，串行生成封板时间线 Excel，以及字母暗示、梯队看板、寻龙看板、历史组合（组合看板）、概念压制五份 HTML | 编排技能；依赖 `seal-timeline`、`letter-hint`、`tidui-kanban`、`xunlong-kanban`、`history-combo-derive`、`concept-suppress` |
-| `promotion-predict` | **“晋级推测”**，盘前用四份复盘文件 + A股抱团/美股最近交易日/日韩开市推演下一交易日连板晋级；HTML 先结果→再个股→最后总结（推测思路）；强制辨别美股日韩最新交易日 | Python 3.8+ 标准库；浏览器自检需 Chrome + websocket-client；与 `fupan-a-share` 关联 |
+| `promotion-predict` | **“晋级推测”**，盘前用四份复盘文件 + A股抱团/美股最近交易日/日韩开市推演下一交易日连板晋级；HTML 先结果→再个股→最后总结（推测思路）；强制辨别美股日韩最新交易日；外盘权重 美股 5 > 韩国 3 > 日本 2 | Python 3.8+ 标准库；浏览器自检需 Chrome + websocket-client；与 `fupan-a-share` 关联 |
 | `xunlong-kanban` | **“寻龙看板”**，主板非 ST、首板后横盘、自身 250 日低位，输出单文件 HTML | Python 3.8+、requests；依赖 `tidui-kanban` 的 `kaipan_history.json`；最新数据需网络 |
 | `seal-timeline` | **“封板时间线”**，分钟末确认的触板 Excel，五表含「龙头联动」「地域分类」「相似代码」；老龙为九阳股份、东方海洋 | Python 3.8+、requests、openpyxl；实时数据需网络 |
 | `zt-timeline-excel` | **“更新封板时间线”**，Hermes cron 版涨停/炸板/漏单分钟矩阵与龙头联动 | Python 3.8+、openpyxl；实时数据需网络 |
-| `concept-suppress` | **“概念压制”**，按当天连板天梯的「最全概念」分列（同概念 ≥2 只才保留，1 只剔除），样式参考字母暗示 | Python 3.8+、websocket-client（仅浏览器验收）；依赖 `tidui-kanban` 的 `section_data.json` 与 `stock_extra.json` |
+| `concept-suppress` | **“概念压制”**，按当天连板天梯的「最全概念」分列（同概念 ≥2 只才保留，1 只剔除），样式参考字母暗示；按个股点出**未被压制的概念** | Python 3.8+、websocket-client（仅浏览器验收）；依赖 `tidui-kanban` 的 `section_data.json` 与 `stock_extra.json` |
+
+### 2026-12-29 更新
+
+- **`letter-hint`（字母暗示）新增「暗示数」与 TOP5**：`暗示数` = 该股命中的每一列（单字母列 + 保留的两字母组合列）的**股票只数之和**（列只数含封板 + 炸板、含该股自身；**不是命中列数**，例：z 列有 15 只即计 15）。个股行名旁 `.hs` 徽标、页头固定 `.top5` 面板「暗示数 TOP5（并列照列）」、弹窗新增「暗示数 / 命中列数 / 命中列（列名·该列只数）」、payload 增 `hints`/`hits`，终端打印 TOP5；`check_letter_browser.py` 增补对应断言。2026-12-29 基线：吉大正元 88、华新精科 87、永信至诚 85、中科金财 84、中新赛克 82 / 彩虹集团 82（并列第 5）。
+- **`concept-suppress`（概念压制）新增「未被压制」**：对每只股票、每个保留概念列（≥2 只）判断——该股连板数等于该概念最高板（**并列最高不算被压制**）→ 该概念对它未被压制；同概念存在更高板 → 被压制。页头下方固定 `.freebox` 面板，按个股点出有 ≥1 个未被压制概念的股票及具体概念；每列最高板组标「未压制」；弹窗新增「未被压制概念 / 被压制概念」数字与绿色 `.chip.free`；payload 增 `free`/`nsup`；`check_concept_browser.py` 增补校验；页脚补「不构成投资建议」。2026-12-29 基线：60/60 只都有未被压制概念，共 552 个（股票,概念）对。
+- **`history-combo-derive`（历史组合）**：
+  - 三组顺序改为 **一、三板组 → 二、二板组 → 三、首板组**（**首板组在最下面**；`SECTION_ORDER=(3,2,1)`，序号按位置重编，终端打印顺序同步）；`browser_check_v2.py` 增补顺序断言。
+  - 统计卡下方新增「**被锚点股推最多的龙 · TOP3**」`.push` 面板：同一只龙被多少只**不同今日锚点股**的历史同身位行列出来（按锚点股去重；**不是**总出现次数），按只数降序、dense rank 前 3 名、并列照列，含连板标签、锚点股只数、今日 N 板红标、地域与概念后缀。2026-12-29 基线：二六三 11 只；山子高科 / 睿能科技 / 维海德 各 8 只；山东玻纤 / 日上集团 各 7 只。
+- **`fupan-a-share`（复盘A股）**：`SKILL.md` 同步上述三项口径（字母暗示暗示数 + TOP5、概念压制未被压制、历史组合顺序 + TOP3）。
+- **`promotion-predict`（晋级推测）**：同步 2026-12-28 的 v0.2.0 口径（外盘权重 **美股 5 > 韩国 3 > 日本 2**、盘前时点规则、澄清公告「砍逻辑 vs 割分支」分级、`outer_weights` 字段 / 权重条 / 徽标 / 校验）；新增样例 `examples/晋级推测_2026-12-28.html/.json`（数据基准 12-25）与 `examples/晋级推测_2026-12-30.html/.json`（数据基准 12-29 收盘，盘后草稿：核心 3 / 条件 14 / 回避 6，个股卡 23 只，推测思路 6 步，外盘权重 5:3:2）；`SKILL.md` 新增 2026-12-30 基线；同步 `README.md`、`使用说明.md`、`pipeline/render_promo.py`、`pipeline/check_promo.py`、`pipeline/check_promo_browser.py` 与 12-25 样例的 v0.2.0 重渲染版。
+- **`weekly-report`**：同步本地 v2.3.1 口径（`SKILL.md`、`使用说明.md`）：一级标题为本周日期范围、二级标题 `## 前端` / `## 后端`、正文按【已上线】/【开发中】编号，不设项目标题。
+- **`lianban-duizhao`**：同步 `pipeline/fetch_concepts.py`（本地 12-25 版本）；`fetch_kaipan.py` / `fetch_current.py` / `compare_section.py` 的日期配置更新为当前快照 2026-12-29（`END` 为前一交易日 2026-12-28）。离线数据缓存（`kaipan_history.json`、`current_pool.json`、`section_data.json`、`stock_extra.json`、`turnover_amount.json`）保持原快照，不随日期同步。
+- 重新生成 `SHA256SUMS` 并运行 `verify_package.py` 通过。
 
 ### 2026-12-25 更新
 

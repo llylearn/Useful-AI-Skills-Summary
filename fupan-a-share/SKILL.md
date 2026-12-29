@@ -11,7 +11,7 @@ whenToUse: 用户说「复盘A股」「A股复盘」「复盘今日A股」或要
 
 ## 一、固定产出
 
-六项必须使用同一个目标交易日 `<YYYY-MM-DD>`。六项主输出统一按平台分流：Windows 输出到 `~/Desktop/临时文件/`（平铺，`DESKTOP_DIR` 可覆盖）；macOS/Linux 输出到 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`（`REVIEW_DIR` 可覆盖复盘根目录）：
+六项必须使用同一个目标交易日 `<YYYY-MM-DD>`。封板时间线、字母暗示、梯队看板、概念压制的主输出放在 `~/Desktop/临时文件/`；**寻龙看板与历史组合按平台分流**：Windows 输出到 `~/Desktop/临时文件/`（平铺，`DESKTOP_DIR` 可覆盖），macOS/Linux 输出到 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`：
 
 | 顺序 | 原 skill | 主产出 | 原留档位置 |
 |---|---|---|---|
@@ -23,7 +23,7 @@ whenToUse: 用户说「复盘A股」「A股复盘」「复盘今日A股」或要
 | 6 | `concept-suppress` | `概念压制_<YYYY-MM-DD>.html`（概念 × 连板天梯看板） | `~/.dsh/skills/concept-suppress/pipeline/` |
 
 - **历史组合的输出位置同样按平台分流**（与寻龙看板一致）：Windows 平铺 `~/Desktop/临时文件/`；macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`。脚本默认已按平台判断，无需手工传目录；需要强制另一种布局时用 `--root`（归档结构）或 `--out`（固定目录）。
-- **概念压制已并入本编排（第 6 项）**：同一目标交易日、以梯队看板产出的 `section_data.json`（今日封至收盘涨停池 = 连板天梯）与 `stock_extra.json` 的 `concepts_all`（东财 F10 + 同花顺概念题材 + 大智慧概念板块三源合并去重）为数据源，按「同一概念 ≥2 只才成列、只有 1 只的概念整列剔除」输出概念列 × 连板层级的矩阵看板；主输出按平台分流（Windows `~/Desktop/临时文件/`；macOS/Linux `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`），留档 `~/.dsh/skills/concept-suppress/pipeline/` 同名文件。它必须排在梯队看板之后执行；单独说「概念压制」时仍按 `concept-suppress` 原 skill 独立执行。
+- **概念压制已并入本编排（第 6 项）**：同一目标交易日、以梯队看板产出的 `section_data.json`（今日封至收盘涨停池 = 连板天梯）与 `stock_extra.json` 的 `concepts_all`（东财 F10 + 同花顺概念题材 + 大智慧概念板块三源合并去重）为数据源，按「同一概念 ≥2 只才成列、只有 1 只的概念整列剔除」输出概念列 × 连板层级的矩阵看板；主输出 `~/Desktop/临时文件/概念压制_<YYYY-MM-DD>.html`，留档 `~/.dsh/skills/concept-suppress/pipeline/` 同名文件。它必须排在梯队看板之后执行；单独说「概念压制」时仍按 `concept-suppress` 原 skill 独立执行。
 
 - 文件格式、基本文件名、输出目录和双端 SHA-256 一致性要求均不得改变。
 - 同日重跑覆盖同名文件，不添加 `_v2`、`_复盘`、`_更新` 等后缀，不额外建立汇总报告。
@@ -48,7 +48,7 @@ whenToUse: 用户说「复盘A股」「A股复盘」「复盘今日A股」或要
 
 1. 用户指定交易日时，六项都使用该日期；未指定时，先确定同一个当天或最近已完成交易日，再贯穿六项执行。
 2. 周末、节假日或当天尚无完整交易数据时，按原 skill 规则回退最近交易日；不要让六份文件落在不同日期。
-3. Windows 统一使用 `~/.dsh/skills/.venv/Scripts/python.exe`，macOS/Linux 使用 `~/.dsh/skills/.venv/bin/python`。六项主输出均按平台分流：Windows 平铺 `~/Desktop/临时文件/`（`DESKTOP_DIR` 或各脚本 `--out`/`--out-dir` 可覆盖）；macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`（`REVIEW_DIR` 可覆盖复盘根目录）。文件名不变。
+3. Windows 统一使用 `~/.dsh/skills/.venv/Scripts/python.exe`，封板时间线、字母暗示、梯队看板的主输出目录为 `~/Desktop/临时文件`；可用原脚本支持的 `DESKTOP_DIR`、`REVIEW_DIR` 或 `--out` 覆盖目录，但不能改文件名。**寻龙看板与历史组合按平台分流**：Windows 平铺到 `~/Desktop/临时文件/`（`DESKTOP_DIR` 或 `--out-dir`/`--out` 可覆盖），macOS/Linux 归档到 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`，文件名不变。概念压制同 Windows 平铺 `~/Desktop/临时文件/`（`DESKTOP_DIR` 或 `--out` 可覆盖），macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`，文件名不变。
 4. 六项串行执行，避免并发抓取触发行情源限流。顺序固定为：封板时间线 → 字母暗示 → 梯队看板 → 寻龙看板 → 历史组合 → 概念压制。先完成封板时间线，再让字母暗示复用其有效事件缓存；寻龙看板依赖 `tidui-kanban` 更新到目标日的 `kaipan_history.json` 涨停池，必须排在梯队看板之后；历史组合放最后，它依赖当日东财涨停池缓存（封板时间线留存）、开盘啦 `kaipan_history.json`（梯队看板每日更新至前一交易日）与今日东财池连板高度，因此同样必须排在梯队看板之后；概念压制依赖 `tidui-kanban` 生成的 `section_data.json`（`cur_cards`，`cur_date` 必须等于目标日）与 `stock_extra.json`（`concepts_all`，`_date` 必须等于目标日），同样必须排在梯队看板之后（`fetch_current.py` → `compare_section.py` → `fetch_concepts.py` → `compare_section.py` 已把两份数据更新到目标日）。
 
 ## 四、执行与验收
@@ -59,7 +59,7 @@ whenToUse: 用户说「复盘A股」「A股复盘」「复盘今日A股」或要
 
 ### 2. 字母暗示
 
-严格按 `letter-hint` 的流程，以同一日期运行 `letter_hint.py --date <yyyyMMdd>`，再运行 `check_letter_browser.py <yyyyMMdd>`。只保留封至收盘股票，单字母列与任意两字母组合列、排序、弹窗和单文件 HTML 形态均不变。
+严格按 `letter-hint` 的流程，以同一日期运行 `letter_hint.py --date <yyyyMMdd>`，再运行 `check_letter_browser.py <yyyyMMdd>`。只保留封至收盘股票，单字母列与任意两字母组合列、排序、弹窗和单文件 HTML 形态均不变。每只个股行带**暗示数**（= 该股命中的每一列（单字母列 + 保留组合列）的股票只数之和，列只数含封板 + 炸板、含自身；**不是命中列数**），页头固定 `.top5` 面板给出**暗示数 TOP5**（按只数降序、第 5 名并列照列），弹窗含暗示数/命中列数/命中列；终端打印「暗示数 TOP5（并列照列）：…」，`check_letter_browser.py` 新增对应断言须通过。
 
 ### 3. 梯队看板
 
@@ -67,20 +67,20 @@ whenToUse: 用户说「复盘A股」「A股复盘」「复盘今日A股」或要
 
 ### 4. 寻龙看板
 
-严格按 `xunlong-kanban` 的流程，以同一目标交易日运行 `~/.dsh/skills/xunlong-kanban/pipeline/xunlong.py --date <YYYY-MM-DD>`（默认 5 周窗口、仅主板 60/00、非 ST）。确认终端打印的「窗口 / 涨停 / 单板 / 硬条件 / 低波 / 质量」数量与 HTML 头部统计一致；HTML 可离线打开，卡片与全量表按距中位价升序；输出按平台规则（Windows 平铺 `~/Desktop/临时文件/`；macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`），文件名日期与目标日一致。只产出 HTML，不生成 CSV / Excel。
+严格按 `xunlong-kanban` 的流程，以同一目标交易日运行 `~/.dsh/skills/xunlong-kanban/pipeline/xunlong.py --date <YYYY-MM-DD>`（默认 5 周窗口、仅主板 60/00、非 ST）。确认终端打印的「窗口 / 涨停 / 单板 / 硬条件 / 低波 / 质量」数量与 HTML 头部统计一致；HTML 可离线打开，卡片与全量表按距中位价升序；Windows 输出到 `~/Desktop/临时文件/寻龙看板_<YYYY-MM-DD>.html`，macOS/Linux 输出到 `~/Documents/A/大A/每日复盘/<年>/<月>月/<日>/`，文件名日期与目标日一致。只产出 HTML，不生成 CSV / Excel。
 
 ### 5. 历史组合（组合看板）
 
-严格按 `history-combo-derive` 的流程，以同一目标交易日运行 `~/.dsh/skills/history-combo-derive/pipeline/derive_v2.py --date <yyyyMMdd>`（**不传 `--out`**，让脚本按平台自动选择：Windows 平铺 `~/Desktop/临时文件/`，macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`；需要固定目录时才加 `--out`），生成 `历史组合_<YYYY-MM-DD>.html`，并留档到 `pipeline/output/` 同名文件（两边 hash 一致）。核对：锚点股 = 东财涨停池封至收盘且 `lbc∈1~3`（剔除北交所）的只数与页面统计卡一致；页面为首/二/三板三张三列表（今日锚点股 / 历史同身位日 / 走出 ≥5 连板的龙（身位·当日板位→最高连板，连板天数写在个股 tag 里））；锚点股名称与地域同行左右分列（间隔 12px）、概念 chip 间隔 6px，含封单比（封单额/成交额，梯队看板同源）与今日领涨概念前二；历史龙 tag 内标注所属地域与今日领涨概念前二，若该龙今日也在涨停池则追加「今日N板」红标；锚点股区块间有蓝色隔断行；每条龙身位只能是「同（N 板）」或「低（N-1 板）」、首板组无「低」，锚点股自身走出的龙带「本股」标记；1440 与 390 无横向溢出、无外部资源依赖。只产出 HTML，不生成 CSV / Excel。
+严格按 `history-combo-derive` 的流程，以同一目标交易日运行 `~/.dsh/skills/history-combo-derive/pipeline/derive_v2.py --date <yyyyMMdd>`（**不传 `--out`**，让脚本按平台自动选择：Windows 平铺 `~/Desktop/临时文件/`，macOS/Linux 归档 `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`；需要固定目录时才加 `--out`），生成 `历史组合_<YYYY-MM-DD>.html`，并留档到 `pipeline/output/` 同名文件（两边 hash 一致）。核对：锚点股 = 东财涨停池封至收盘且 `lbc∈1~3`（剔除北交所）的只数与页面统计卡一致；页面为首/二/三板三张三列表（今日锚点股 / 历史同身位日 / 走出 ≥5 连板的龙（身位·当日板位→最高连板，连板天数写在个股 tag 里）），三组顺序为 **一、三板组 → 二、二板组 → 三、首板组**（首板在最下面）；锚点股名称与地域同行左右分列（间隔 12px）、概念 chip 间隔 6px，含封单比（封单额/成交额，梯队看板同源）与今日领涨概念前二；历史龙 tag 内标注所属地域与今日领涨概念前二，若该龙今日也在涨停池则追加「今日N板」红标；锚点股区块间有蓝色隔断行；每条龙身位只能是「同（N 板）」或「低（N-1 板）」、首板组无「低」，锚点股自身走出的龙带「本股」标记；统计卡下方固定 `.push` 面板给出**被锚点股推最多的龙 TOP3**（同一只龙被多少只不同今日锚点股的历史同身位行列出来、按锚点股去重；名次按只数降序、dense rank 前 3 名、并列照列，含连板标签、锚点股只数、今日N板红标与地域/概念后缀），终端打印 TOP3，`browser_check_v2.py` 已内置该面板校验；1440 与 390 无横向溢出、无外部资源依赖。只产出 HTML，不生成 CSV / Excel。
 
 ### 6. 概念压制
 
-严格按 `concept-suppress` 的流程，以同一目标交易日运行 `~/.dsh/skills/concept-suppress/pipeline/concept_suppress.py`（默认取 `section_data.json` 的 `cur_date`，与缓存日期不一致直接报错，必要时 `--date <YYYY-MM-DD>`），生成 `概念压制_<YYYY-MM-DD>.html`（主输出按平台分流：Windows `~/Desktop/临时文件/`；macOS/Linux `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`；留档 `~/.dsh/skills/concept-suppress/pipeline/` 同名文件，双端 SHA-256 一致），再运行 `check_concept_browser.py <yyyyMMdd>`。核对：终端打印天梯只数、概念总数、保留列数、剔除单只概念数、覆盖只数、最大列只数；列数 = 页头「共 N 列」= ≥2 只概念个数，**每列 ≥2 只**（不得出现 1 只的列）且只数与 payload 一致；列内板位不递增、同板位封单比不递减；列头 `N 只 · 最高 X板`；弹窗（名称+代码、板位/几天几板/行业、首封时间、封单额、成交额、封单比、炸板次数、全部概念 chip，≥2 只橙色高亮）可开可关（遮罩、×、Esc）；1440 与 390 无横向溢出、无外部资源；页脚保留「不构成投资建议」；只产出 HTML，不生成 CSV / Excel / md。
+严格按 `concept-suppress` 的流程，以同一目标交易日运行 `~/.dsh/skills/concept-suppress/pipeline/concept_suppress.py`（默认取 `section_data.json` 的 `cur_date`，与缓存日期不一致直接报错，必要时 `--date <YYYY-MM-DD>`），生成 `概念压制_<YYYY-MM-DD>.html`（Windows 主输出 `~/Desktop/临时文件/`，留档 `~/.dsh/skills/concept-suppress/pipeline/` 同名文件，双端 SHA-256 一致），再运行 `check_concept_browser.py <yyyyMMdd>`。核对：终端打印天梯只数、概念总数、保留列数、剔除单只概念数、覆盖只数、最大列只数；列数 = 页头「共 N 列」= ≥2 只概念个数，**每列 ≥2 只**（不得出现 1 只的列）且只数与 payload 一致；列内板位不递增、同板位封单比不递减；列头 `N 只 · 最高 X板`；弹窗（名称+代码、板位/几天几板/行业、首封时间、封单额、成交额、封单比、炸板次数、全部概念 chip，≥2 只橙色高亮）可开可关（遮罩、×、Esc）；**未被压制**：对每只股票、每个保留概念列（≥2 只）判断「该股连板数 == 该概念最高板（并列最高不算压制）」为未压制，页头下方 `.freebox` 面板按个股点出有 ≥1 个未被压制概念的股票及其具体概念（终端打印未被压制股票数与概念对数），每列最高板组标「未压制」，弹窗含未被压制概念区与绿色 `.chip.free`，payload 增 `free`/`nsup`，`check_concept_browser.py` 已内置校验；1440 与 390 无横向溢出、无外部资源；页脚保留「不构成投资建议」；只产出 HTML，不生成 CSV / Excel / md。
 
 ### 7. 汇总检查
 
 - 六份主文件均存在，文件名中的日期一致。
-- 六项主文件均按平台核对目录（Windows 桌面临时文件平铺 / macOS/Linux `<年>/<N>月/<日>` 归档）与文件名日期；封板时间线、字母暗示、梯队看板、概念压制、历史组合主文件与各自留档文件同名且 SHA-256 一致。
+- 封板时间线、字母暗示、梯队看板、概念压制四项主文件与其原留档文件同名且 SHA-256 一致；寻龙看板与历史组合按平台核对目录（Windows 桌面临时文件平铺 / macOS/Linux `<年>/<N>月/<日>` 归档）与文件名日期，历史组合另核与其 `pipeline/output` 留档 hash 一致。
 - 各原 skill 的 Python、Excel、周期算法和浏览器验收均真实执行并通过；不得把历史基线当作本次验收结果。
 - 若某一项失败，不得声称“六项全部完成”。可继续完成不受影响的独立项，但不得复用其他日期的缓存冒充目标日数据；最终明确列出失败项、原因和已成功文件。
 
@@ -88,7 +88,7 @@ whenToUse: 用户说「复盘A股」「A股复盘」「复盘今日A股」或要
 
 - 本入口只负责同一交易日六件套；**不把晋级推测计入六份固定产出**，也不因关联它而改变六份文件的文件名、日期与验收。
 - 六件套完成后，若用户说「晋级推测」「明天哪几个能晋级」「连板晋级预测」「盘前推演」，加载 `promotion-predict`（技能目录 `promotion-predict`，路径 `~/.dsh/skills/promotion-predict/SKILL.md`）。
-- 晋级推测直接复用本次六件套中数据基准日 D 的四份产出：`历史组合_<D>.html`、`字母暗示_<D>.html`、`概念压制_<D>.html`、`封板时间线_<D>.xlsx`；推测目标日 T = D 之后的下一 A 股交易日，输出 `晋级推测_<T>.html`（输出按平台分流：Windows `~/Desktop/临时文件/`；macOS/Linux `~/Documents/A/大A/每日复盘/<年>/<N>月/<日>/`；`--out` 可覆盖目录）。四份文件缺失、日期不一致或不是最新已完成交易日时，先补齐/确认，不得用其他日期缓存替代。
+- 晋级推测直接复用本次六件套中数据基准日 D 的四份产出：`历史组合_<D>.html`、`字母暗示_<D>.html`、`概念压制_<D>.html`、`封板时间线_<D>.xlsx`；推测目标日 T = D 之后的下一 A 股交易日，输出 `晋级推测_<T>.html`。四份文件缺失、日期不一致或不是最新已完成交易日时，先补齐/确认，不得用其他日期缓存替代。
 - 晋级推测必须自行核对**美股最近交易日**与**日经/韩国是否开市**（周末、节假日、提前收市、数据源滞后时要标注实际交易日并降权）；不得把旧交易日数据写成“最新/隔夜”，不得把休市市场的上一交易日收盘写成“今日开盘”。
 - 页面版式固定为：先给结果 → 再分析个股 → 最后总结（推测思路）；推测思路必须完整展开，页脚保留“不构成投资建议”。
 - 复盘交付时可提示：“六件套已生成；如需下一交易日盘前晋级推测，可继续触发『晋级推测』。”但不要主动替用户生成晋级推测。

@@ -57,12 +57,7 @@ def main():
     iso = f"{date[:4]}-{date[4:6]}-{date[6:]}"
     page = BASE / f"概念压制_{iso}.html"
     if not page.exists():
-        if os.name == "nt":
-            out_dir = Path(os.environ.get("DESKTOP_DIR", str(Path.home() / "Desktop" / "临时文件"))).expanduser()
-        else:
-            root = Path(os.environ.get("REVIEW_DIR", str(Path.home() / "Documents" / "A" / "大A" / "每日复盘"))).expanduser()
-            out_dir = root / iso[:4] / f"{int(iso[5:7])}月" / str(int(iso[8:10]))
-        page = out_dir / f"概念压制_{iso}.html"
+        page = Path.home() / "Desktop" / "临时文件" / f"概念压制_{iso}.html"
     if not page.exists():
         raise SystemExit(f"缺少页面 概念压制_{iso}.html")
     if not CHROME:
@@ -135,6 +130,47 @@ def main():
         assert info["nItems"] == info["nPayload"], "列内股票并集与 payload 不一致"
         print(f"列 {len(cols)}(页头一致)，股票 {info['nItems']}，每列 ≥2 只，板位降序、封单比降序，无外部资源 ✓")
 
+        free_info = ev(ws, """(() => {
+          const payload = JSON.parse(document.getElementById('payload').textContent);
+          const board = {}; Object.entries(payload).forEach(([k,v]) => board[k] = v.board);
+          const cnt = {};
+          Object.values(payload).forEach(d => (d.concepts || []).forEach(c => { if (c[1] >= 2) cnt[c[0]] = c[1]; }));
+          const members = {}; Object.keys(payload).forEach(k => (payload[k].concepts || []).forEach(c => {
+            if (c[1] >= 2) (members[c[0]] = members[c[0]] || []).push(k); }));
+          const maxb = {}; Object.keys(members).forEach(n => maxb[n] = Math.max(...members[n].map(k => board[k])));
+          let bad = 0;
+          Object.entries(payload).forEach(([k, v]) => {
+            const retained = (v.concepts || []).filter(c => c[1] >= 2).map(c => c[0]);
+            const expect = retained.filter(n => maxb[n] === v.board).sort();
+            const got = (v.free || []).slice().sort();
+            if (JSON.stringify(expect) !== JSON.stringify(got)) bad++;
+            if (v.nsup !== retained.length - (v.free || []).length) bad++;
+            (v.free || []).forEach(n => { if (!(n in cnt)) bad++; });
+          });
+          const fz = [...document.querySelectorAll('.freebox .fzi')].map(e => ({
+            k: e.dataset.k, chips: [...e.querySelectorAll('.fc span')].map(s => s.textContent),
+            head: e.querySelector('em').textContent
+          }));
+          const expectStocks = Object.entries(payload).filter(([k,v]) => (v.free||[]).length > 0).map(([k]) => k);
+          const fzOk = fz.length === expectStocks.length &&
+            fz.every(x => payload[x.k] && JSON.stringify(x.chips.slice().sort()) === JSON.stringify((payload[x.k].free||[]).slice().sort())
+                      && x.head.includes(String(payload[x.k].free.length)));
+          const nFt = document.querySelectorAll('.glabel .ft').length;
+          const colFt = document.querySelectorAll('section.col').length;
+          const topOk = [...document.querySelectorAll('section.col')].every(c => {
+            const items = [...c.querySelectorAll('.it')].map(it => payload[it.dataset.k].board);
+            const top = Math.max(...items);
+            const firstG = c.querySelector('.grp .glabel');
+            return (items[0] === top) === !!firstG.querySelector('.ft');
+          });
+          const pairs = Object.values(payload).reduce((s,v) => s + (v.free||[]).length, 0);
+          return {bad, fzCount: fz.length, expectStocks: expectStocks.length, fzOk, nFt, colFt, topOk, pairs};
+        })()""")
+        assert free_info["bad"] == 0, f"未压制概念与 payload/最高板不一致 {free_info['bad']} 处"
+        assert free_info["fzOk"], f"未压制面板与 payload 不一致：{free_info['fzCount']} vs {free_info['expectStocks']}"
+        assert free_info["nFt"] == free_info["colFt"] and free_info["topOk"], "每列最高板组应标「未压制」且仅最高板组标"
+        print(f"未被压制：{free_info['fzCount']} 只 / {free_info['pairs']} 个概念对，面板与 payload 一致，每列最高板组标「未压制」✓")
+
         for w in (1440, 390):
             set_width(ws, w)
             time.sleep(0.4)
@@ -152,17 +188,23 @@ def main():
           const dlg = document.getElementById('dlg');
           const data = JSON.parse(document.getElementById('payload').textContent)[code];
           const chips = [...dlg.querySelectorAll('.chip')];
+          const allChips = [...dlg.querySelectorAll('.chips')].slice(-1)[0].querySelectorAll('.chip');
           return {code, on: document.getElementById('mask').classList.contains('on'),
                   nameOk: dlg.textContent.includes(data.name),
-                  chips: chips.length, expect: (data.concepts || []).length,
-                  hot: chips.filter(c => c.classList.contains('chip') && !c.classList.contains('solo')).length,
+                  chips: allChips.length, expect: (data.concepts || []).length,
+                  hot: [...allChips].filter(c => c.classList.contains('chip') && !c.classList.contains('solo')).length,
                   expectHot: (data.concepts || []).filter(c => c[1] >= 2).length,
+                  freeChips: [...allChips].filter(c => c.classList.contains('free')).length,
+                  expectFree: (data.free || []).length,
+                  freeSection: dlg.textContent.includes('未被压制的概念'),
                   text: dlg.textContent.slice(0, 60)};
         })()""")
         assert opened["on"], "弹窗未打开"
         assert opened["nameOk"], "弹窗名称与 payload 不一致"
         assert opened["chips"] == opened["expect"], f"概念 chip 数 {opened['chips']} != {opened['expect']}"
         assert opened["hot"] == opened["expectHot"], "≥2 只概念高亮数与 payload 不一致"
+        assert opened["freeSection"] and opened["freeChips"] == opened["expectFree"], (
+            f"弹窗未压制概念 chip {opened['freeChips']} != payload {opened['expectFree']}")
         closed = ev(ws, """(() => { document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
           return document.getElementById('mask').classList.contains('on'); })()""")
         assert closed is False, "Esc 未关闭弹窗"

@@ -98,6 +98,24 @@ def main():
         assert n_items > 0 and n_payload == n_items + n_dead
         print(f"列 {n_cols}(页头一致),封板 {n_items},炸板隐藏 {n_dead},payload {n_payload} ✓")
 
+        hint_info = ev(ws, """(() => {
+          const payload = JSON.parse(document.getElementById('payload').textContent);
+          const its = [...document.querySelectorAll('.it')];
+          const hsOk = its.every(e => { const h = e.querySelector('.hs'); return h && +h.textContent === payload[e.dataset.k].hints; });
+          const sumOk = Object.values(payload).every(v => Array.isArray(v.hits) && v.hits.reduce((s,h)=>s+h[1],0) === v.hints);
+          const ranked = Object.entries(payload).map(([k,v]) => ({k, v:v.hints, name:v.name}))
+            .sort((a,b) => b.v - a.v || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+          const cut = ranked[Math.min(4, ranked.length-1)].v;
+          const expect = ranked.filter(r => r.v >= cut).map(r => r.k);
+          const t5 = [...document.querySelectorAll('.t5i')].map(e => ({k:e.dataset.k, v:+e.querySelector('em').textContent}));
+          return {nIts: its.length, hsOk, sumOk, expect, t5,
+                  t5Ok: t5.length === expect.length && t5.every((x,i) => x.k === expect[i] && x.v === payload[x.k].hints)};
+        })()""")
+        assert hint_info["nIts"] > 0 and hint_info["hsOk"], "个股行缺少暗示数或与 payload 不一致"
+        assert hint_info["sumOk"], "payload 暗示数 != 命中列只数之和"
+        assert hint_info["t5Ok"], f"TOP5 面板与 payload 不一致: {hint_info['t5']} vs {hint_info['expect']}"
+        print(f"暗示数徽标 {hint_info['nIts']} 个与 payload 一致，TOP5 面板 {len(hint_info['t5'])} 只（并列照列）✓")
+
         for w in (1440, 390):
             set_width(ws, w)
             time.sleep(0.4)
@@ -123,10 +141,12 @@ def main():
           const dlg = document.getElementById('dlg');
           const data = JSON.parse(document.getElementById('payload').textContent)[code];
           return {code, closed: data.closed, on: mask.classList.contains('on'),
-                  name: dlg.textContent.includes(data.name), text: dlg.textContent.slice(0, 80)};
+                  name: dlg.textContent.includes(data.name), text: dlg.textContent.slice(0, 80),
+                  hintOk: dlg.textContent.includes('暗示数') && dlg.textContent.includes(String(data.hints))};
         })()""")
         assert opened["on"], "弹窗未打开"
         assert opened["name"] and opened["closed"] is False, "炸板弹窗未标记未回封"
+        assert opened["hintOk"], "弹窗缺少暗示数"
         closed = ev(ws, """(() => { document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
           return document.getElementById('mask').classList.contains('on'); })()""")
         assert closed is False, "Esc 未关闭弹窗"

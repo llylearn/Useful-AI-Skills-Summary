@@ -10,7 +10,7 @@ from leader_cycles import derive_leader_maps
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-CUR_DATE = "2026-12-24"
+CUR_DATE = "2026-12-29"
 HISTORY_START = "2024-01-01"
 BASE = Path(__file__).resolve().parent
 

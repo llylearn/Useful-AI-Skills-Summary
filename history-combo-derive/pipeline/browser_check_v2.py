@@ -35,17 +35,10 @@ def set_width(ws, width, ctr=[9000]):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", required=True)
-    ap.add_argument("--out", default=None, help="主输出目录；默认 Windows 桌面/临时文件，macOS/Linux 每日复盘/<年>/<N>月/<日>/")
+    ap.add_argument("--out", default=str(Path.home() / "Desktop" / "临时文件"))
     a = ap.parse_args()
     d = f"{a.date[:4]}-{a.date[4:6]}-{a.date[6:]}"
-    if a.out:
-        out_dir = Path(a.out).expanduser().resolve()
-    elif os.name == "nt":
-        out_dir = Path(os.environ.get("DESKTOP_DIR", str(Path.home() / "Desktop" / "临时文件"))).expanduser().resolve()
-    else:
-        root = Path(os.environ.get("REVIEW_DIR", str(Path.home() / "Documents" / "A" / "大A" / "每日复盘"))).expanduser()
-        out_dir = root / d[:4] / f"{int(d[5:7])}月" / str(int(d[8:10]))
-    page = out_dir / f"历史组合_{d}.html"
+    page = (Path(a.out).expanduser().resolve() / f"历史组合_{d}.html")
     assert page.exists(), f"缺文件 {page}"
     chrome = os.environ.get("CHROME_BIN") or shutil.which("chrome") or \
         r"C:\Program Files\Google\Chrome\Application\chrome.exe"
@@ -86,11 +79,29 @@ def main():
 
             set_width(ws, 1440)
             time.sleep(0.4)
+            h2s = ev(ws, "[...document.querySelectorAll('h2')].map(e=>e.textContent.trim())")
+            assert (len(h2s) == 3 and "三板组" in h2s[0] and "二板组" in h2s[1]
+                    and "首板组" in h2s[2]), f"分组顺序应为 三板组→二板组→首板组（首板在最下面）: {h2s}"
+            print("分组顺序 三板组 → 二板组 → 首板组（首板在最下面）✓")
             gap_al = ev(ws, """(()=>{const e=document.querySelector('.al');const a=e.querySelector('.anchor'),r=e.querySelector('.rg');if(!a||!r)return -1;return +(r.getBoundingClientRect().left-a.getBoundingClientRect().right).toFixed(1)})()""")
             gap_cc = ev(ws, """(()=>{const c=document.querySelector('.ccs');if(!c)return -1;const k=[...c.querySelectorAll('.cc')];if(k.length<2)return -2;return +(k[1].getBoundingClientRect().left-k[0].getBoundingClientRect().right).toFixed(1)})()""")
             assert gap_al == 12, f"锚点名称-地域间隙 {gap_al}px != 12"
             assert gap_cc in (6.0, -2), f"概念 chip 间隙 {gap_cc}"
             print(f"锚点名称↔地域间隙 {gap_al}px；概念 chip 间隙 {gap_cc}px ✓")
+
+            push = ev(ws, """(() => {
+              const box = document.querySelector('.push');
+              if (!box) return {ok:false, n:0};
+              const items = [...box.querySelectorAll('.pi')];
+              const ranks = items.map(e => e.querySelector('b').textContent);
+              const ems = items.map(e => e.querySelector('em').textContent);
+              return {ok: box.querySelector('.ph').textContent.includes('TOP3') && items.length > 0
+                        && ranks.every(r => /^第[123]$/.test(r))
+                        && ems.every(t => /^\\d+ 只锚点股$/.test(t)),
+                      n: items.length, ranks, ems};
+            })()""")
+            assert push["ok"], f"被推最多龙 TOP3 面板异常: {push}"
+            print(f"被锚点股推最多的龙 TOP3 面板 {push['n']} 条（{'/'.join(push['ems'])}）✓")
             ws.close()
         finally:
             proc.terminate()

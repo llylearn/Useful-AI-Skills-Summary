@@ -349,10 +349,20 @@ def main():
         boards = all_concept_boards()
         print(f"概念板块 {len(boards)} 个(已去元板块),领涨: {[b['f14'] for b in boards[:3]]}")
         need = {c for c in cur_codes if len(targets[c]['concepts']) < 2}
+        fails = 0
+        scan_failed = False
         for i, b in enumerate(boards):
             if not need:
                 break
             cons = clist(fs=f"b:{b['f12']}", fields="f12")
+            if not cons:
+                fails += 1
+                # push2 clist 限流时每只重试 42 秒,连续失败即放弃反扫,走 F10 同源兜底。
+                if fails >= 4:
+                    scan_failed = True
+                    break
+                continue
+            fails = 0
             hit = need & {s["f12"] for s in cons}
             for code in hit:
                 targets[code]["concepts"].append(b["f14"])
@@ -361,7 +371,14 @@ def main():
                 save(date, src, targets)
                 print(f"  已扫 {i+1}/{len(boards)} 板块,缺概念 {len(need)} 只")
             time.sleep(0.3)
-        print(f"概念扫描完成,仍缺 {len(need)} 只(冷门股只挂靠低涨幅板块)")
+        if scan_failed:
+            print(f"  push2 板块反扫连续失败,改用 F10 概念板块同源兜底(仍缺 {len(need)} 只)")
+            src = "emweb"
+            PROFILE_BASE = "https://push2his.eastmoney.com"
+            n_hit, n_bc, n_gain = concepts_from_emweb(cur_codes, targets)
+            print(f"F10 概念命中 {n_hit} 只 / 板块 {n_bc} 个 / 取到涨幅 {n_gain} 个")
+        else:
+            print(f"概念扫描完成,仍缺 {len(need)} 只(冷门股只挂靠低涨幅板块)")
     elif src == "emweb":
         n_hit, n_bc, n_gain = concepts_from_emweb(cur_codes, targets)
         print(f"F10 概念命中 {n_hit} 只 / 板块 {n_bc} 个 / 取到涨幅 {n_gain} 个")

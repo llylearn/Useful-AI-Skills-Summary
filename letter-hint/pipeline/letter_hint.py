@@ -499,6 +499,20 @@ h1 span{font-size:14px;font-weight:500;color:#6B7280;margin-left:8px}
 .it .l2{display:flex;justify-content:space-between;align-items:baseline;gap:4px}
 .it .rg2{font-size:9.5px;color:#9AA6B6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .it .rt{font-size:10px;font-weight:700;color:#C2410C;font-variant-numeric:tabular-nums;white-space:nowrap}
+.it .hs{font-size:9.5px;font-weight:700;color:#475569;background:#EEF2F7;border:1px solid #DCE4EE;
+  border-radius:4px;padding:0 3px;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
+.top5{margin:10px 26px 0;background:#fff;border:1px solid #E4E8EE;border-radius:10px;padding:10px 12px;
+  box-shadow:0 1px 2px rgba(16,24,40,.04)}
+.t5t{font-size:12px;font-weight:800;color:#1F2937;margin-bottom:7px}
+.t5t span{font-size:11px;font-weight:500;color:#8494A8;margin-left:8px}
+.t5l{display:flex;flex-wrap:wrap;gap:7px}
+.t5i{display:inline-flex;align-items:baseline;gap:5px;background:#FFF7ED;border:1px solid #FFE0C5;
+  border-radius:8px;padding:4px 9px;cursor:pointer;font-size:12px}
+.t5i:hover{background:#FFF1E2}
+.t5i b{color:#C2410C;font-size:11px}
+.t5i .t5n{font-weight:800;color:#1F2937}
+.t5i em{font-style:normal;font-weight:800;color:#C2410C;font-variant-numeric:tabular-nums}
+.t5i i{font-style:normal;font-size:10px;color:#9AA6B6}
 .head-row{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
 .head-row h1{margin:0}
 .dead-toggle{flex:none;border:1px solid #CBD5E1;background:#fff;color:#334155;border-radius:8px;
@@ -550,7 +564,7 @@ footer{padding:4px 26px 40px;font-size:11px;color:#93A3B8;line-height:1.8}
 .chip.none2 i{color:#8494A8}
 @media(max-width:640px){
   header{padding:18px 14px 10px}.head-row{align-items:center;gap:8px}.head-row h1{font-size:20px}.dead-toggle{padding:7px 9px;font-size:11px}.board{padding:6px 12px 22px;gap:7px}
-  .dlg{padding:18px 16px 16px}.kv{grid-template-columns:1fr}
+  .top5{margin:8px 12px 0}.dlg{padding:18px 16px 16px}.kv{grid-template-columns:1fr}
 }
 """
 
@@ -604,7 +618,11 @@ JS = """
         '<div><span>全天成交额</span><b>'+ money(d.amount) +'</b></div>'+
         '<div><span>封单比</span><b>'+ (d.ratio==null? '—' : d.ratio.toFixed(2)+'%') +'</b></div>'+
         '<div><span>行业</span><b>'+ (d.industry || '—') +'</b></div>'+
+        '<div><span>暗示数</span><b>'+ (d.hints==null? '—' : d.hints) +'</b></div>'+
+        '<div><span>命中列数</span><b>'+ ((d.hits||[]).length) +'</b></div>'+
       '</div>'+
+      '<div class="sec">命中列（列名·该列股票只数；暗示数 = 各列只数之和）</div>'+
+      '<div class="chips">'+ ((d.hits||[]).map(function(h){ return '<span class="chip none2">'+ esc(h[0]) +'<i>'+ h[1] +' 只</i></span>'; }).join('') || '<span class="chip none">无</span>') +'</div>'+
       '<div class="sec">今日领涨概念</div><div class="chips">'+ chips +'</div>';
     mask.classList.add('on');
     dlg.querySelector('.x').onclick = close;
@@ -612,7 +630,7 @@ JS = """
   function close(){ mask.classList.remove('on'); }
   mask.addEventListener('click', function(e){ if(e.target === mask) close(); });
   document.addEventListener('keydown', function(e){ if(e.key === 'Escape') close(); });
-  document.querySelectorAll('.it').forEach(function(el){
+  document.querySelectorAll('.it,.t5i').forEach(function(el){
     el.addEventListener('click', function(){ open(el.dataset.k); });
     el.addEventListener('keydown', function(e){
       if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); open(el.dataset.k); }
@@ -626,8 +644,9 @@ def fmt_pct(ratio):
     return "—" if ratio is None else f"{ratio:.1f}%"
 
 
-def build_column(ch, items):
+def build_column(ch, items, hint=None):
     """一列:按板位分组,组内按封单比降序;连板标题红底白字,未回封段用绿条隔开。"""
+    hint = hint or {}
     sealed = [r for r in items if r["closed"]]
     dead = [r for r in items if not r["closed"]]
     groups = {}
@@ -643,27 +662,28 @@ def build_column(ch, items):
         cls = "grp sealed first" if board == 1 else "grp sealed"
         parts.append(f'<div class="{cls}"><div class="glabel">{label}<em>{len(rows)}</em></div>')
         for r in rows:
-            parts.append(_item_html(r))
+            parts.append(_item_html(r, hint.get(r["code"])))
         parts.append("</div>")
     if dead and sealed:
         parts.append('<div class="sep"></div>')
     if dead:
         parts.append(f'<div class="grp dead-group"><div class="glabel">未回封<em>{len(dead)}</em></div>')
         for r in sorted(dead, key=lambda r: (-r["board"], r["name"])):
-            parts.append(_item_html(r))
+            parts.append(_item_html(r, hint.get(r["code"])))
         parts.append("</div>")
     parts.append("</section>")
     return "".join(parts)
 
 
-def _item_html(r):
+def _item_html(r, hint_val=None):
     region = html.escape(r["region"] or "")
     name = html.escape(r["name"])
     ratio = fmt_pct(r["ratio"])
     line2 = f'<span class="rg2">{region or "—"}</span><span class="rt">{ratio}</span>'
     cls = "it dead" if not r["closed"] else "it"
+    hs = f'<span class="hs" title="暗示数：命中各列股票只数之和">{hint_val}</span>' if hint_val is not None else ""
     return (f'<div class="{cls}" data-k="{r["code"]}" tabindex="0" role="button">'
-            f'<div class="l1"><span class="nm">{name}</span></div>'
+            f'<div class="l1"><span class="nm">{name}</span>{hs}</div>'
             f'<div class="l2">{line2}</div></div>')
 
 
@@ -684,6 +704,28 @@ def build_html(date_iso, rows, concepts, metric, ts, excluded=0):
     sealed_n = sum(r["closed"] for r in rows)
     max_board = max((r["board"] for r in rows if r["closed"]), default=0)
     weekday = "一二三四五六日"[dt.date.fromisoformat(date_iso).weekday()]
+    # 暗示数：该股命中的每一列（单字母列 + 保留的两字母组合列）按「该列股票只数」计，求和
+    col_sizes = {}
+    for ch in letter_cols:
+        col_sizes[ch] = len(letter_buckets[ch])
+    for p in pair_cols:
+        col_sizes[p] = len(pair_buckets[p])
+    hits = {}
+    hint = {}
+    for r in rows:
+        hs = [c for c in r["uniq"] if c in col_sizes] + [p for p in (r.get("pairs") or ()) if p in col_sizes]
+        hits[r["code"]] = [[c, col_sizes[c]] for c in hs]
+        hint[r["code"]] = sum(col_sizes[c] for c in hs)
+    ranked = sorted(rows, key=lambda r: (-hint[r["code"]], r["name"]))
+    top5 = ranked[:5]
+    if len(ranked) > 5:
+        cut = hint[ranked[4]["code"]]
+        top5 += [r for r in ranked[5:] if hint[r["code"]] == cut]
+    top5_html = "".join(
+        f'<span class="t5i" data-k="{r["code"]}" tabindex="0" role="button"><b>{i + 1}</b>'
+        f'<span class="t5n">{html.escape(r["name"])}</span><em>{hint[r["code"]]}</em>'
+        f'<i>{len(hits[r["code"]])} 列</i></span>'
+        for i, r in enumerate(top5))
 
     concept_note = ("按当日涨幅取前二" if metric == "gain"
                     else "涨幅接口限流，本次按今日同概念涨停家数取前二")
@@ -694,9 +736,10 @@ def build_html(date_iso, rows, concepts, metric, ts, excluded=0):
             "closed": r["closed"], "first": r["first"], "fund": r["fund"],
             "amount": r["amount"], "ratio": r["ratio"], "industry": r["industry"],
             "concepts": concepts.get(r["code"], []),
+            "hints": hint[r["code"]], "hits": hits[r["code"]],
         }
-    columns = ("".join(build_column(ch, letter_buckets[ch]) for ch in letter_cols)
-               + "".join(build_column(p, pair_buckets[p]) for p in pair_cols))
+    columns = ("".join(build_column(ch, letter_buckets[ch], hint) for ch in letter_cols)
+               + "".join(build_column(p, pair_buckets[p], hint) for p in pair_cols))
     payload_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
     return f"""<!DOCTYPE html>
@@ -716,11 +759,14 @@ def build_html(date_iso, rows, concepts, metric, ts, excluded=0):
   </div>
   <div class="sub">前段为单字母列（a–z，空列已省略）；后段为「任意两字母组合」列（<b>不区分先后</b>，如 吉大正元 jdzy → dj/dy/dz/jy/jz/yz），按覆盖只数从多到少；空列省略，**只命中一只股票的组合也省略**。列内先按连板天数分组（高板在上），组内按<b>封单比</b>（收盘封单额 ÷ 全天成交额）从大到小；点击个股看今日领涨概念。炸板股默认隐藏，可用右上角按钮展示或收起。</div>
   <div class="legend"><span>默认显示封至收盘个股</span><span>炸板股按今日冲击板位分组</span><span>组合按字母序命名（sc 与 cs 合并为一列）</span><span>封单比单位 %</span><span>共 {n_cols} 列（字母 {len(letter_cols)} · 组合 {len(pair_cols)}）</span></div>
+  <div class="sub">个股名旁数字为<b>暗示数</b>：该股命中的每一列（单字母列 + 组合列）按「该列股票只数」计，求和；列只数 = 该列封板 + 炸板股票数（含该股自身）。暗示数越大，表示其名字字母把越多的股票串在同一组暗示里。</div>
 </header>
+<div class="top5"><div class="t5t">暗示数 TOP5（并列照列）<span>按各列股票只数之和排序，不是命中列数</span></div>
+<div class="t5l">{top5_html}</div></div>
 <main class="board">{columns}</main>
 <footer>
   数据：东财涨停池封至收盘 {sealed_n} 只 + 炸板池未回封 {excluded} 只（默认隐藏）、F10 所属概念板块（{concept_note}）、datacenter 省份。<br>
-  封单比 = 收盘封单额 ÷ 全天成交额 × 100，缺数据记 —。生成时间 {ts}。
+  封单比 = 收盘封单额 ÷ 全天成交额 × 100，缺数据记 —。暗示数 = 该股命中的各列（单字母列 + 保留的两字母组合列）股票只数之和（列只数含封板 + 炸板，含该股自身），不是命中列数。生成时间 {ts}。
 </footer>
 <div class="mask" id="mask"><div class="dlg" id="dlg" role="dialog" aria-modal="true"></div></div>
 <script id="payload" type="application/json">{payload_json}</script>
@@ -784,6 +830,22 @@ def main():
     print(f"「股票-字母」格 {total} 个,平均 {total / len(rows):.2f} 个/只;字母列 {n_letter_cols}")
     print(f"「股票-组合」格 {pair_total} 个(去重后列 {n_pair_cols} 个,单只组合已省略)")
     print(f"总列数 {n_letter_cols + n_pair_cols}(空列与单只组合已省略)")
+    # 暗示数 TOP5（列只数之和，含封板+炸板）
+    col_sizes = {ch: sum(1 for r in rows if ch in r["uniq"])
+                 for ch in {ch for r in rows for ch in r["uniq"]}}
+    pair_sizes = {}
+    for p in {p for r in rows for p in r["pairs"]}:
+        n = sum(1 for r in rows if p in r["pairs"])
+        if n >= 2:
+            pair_sizes[p] = n
+    hint_of = {r["code"]: sum(col_sizes[c] for c in r["uniq"] if c in col_sizes)
+               + sum(pair_sizes[p] for p in r["pairs"] if p in pair_sizes) for r in rows}
+    ranked = sorted(rows, key=lambda r: (-hint_of[r["code"]], r["name"]))
+    top5 = ranked[:5]
+    if len(ranked) > 5:
+        cut = hint_of[ranked[4]["code"]]
+        top5 += [r for r in ranked[5:] if hint_of[r["code"]] == cut]
+    print("暗示数 TOP5（并列照列）：" + "、".join(f"{r['name']}({r['code']}) {hint_of[r['code']]}" for r in top5))
     print(f"概念命中 {sum(1 for r in rows if concepts.get(r['code']))}/{len(rows)} 只")
     print(f"输出 {local}  {sha16(local)}")
     print(f"主输出 {dest}  {sha16(dest)}")

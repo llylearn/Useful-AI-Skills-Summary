@@ -4,7 +4,7 @@
 
 用法：
   python check_promo.py [html] [json]
-  python check_promo.py --date 2026-12-25
+  python check_promo.py --date 2026-12-28
 未给参数时，自动读取 ../examples/ 下日期最新的 晋级推测_*.json 及同名 HTML。
 
 检查点：
@@ -13,6 +13,8 @@
 - 标题与数据基准日、目标日；推测思路与日历核对存在
 - 结果卡与个股卡数量与 JSON 一致；结果名单都有对应个股卡
 - 无外部资源依赖（无 script/link/img/iframe/@import/url(http)）；来源链接数 = JSON sources 数
+- 外盘权重 outer_weights 合法（美股 > 韩国 > 日本，默认 5:3:2）且页面展示权重条/徽标
+- generated_at 含具体时间与时段（盘前/盘中/盘后等）
 - 不含个人机器路径；含“不构成投资建议”
 """
 from __future__ import annotations
@@ -51,7 +53,7 @@ def check_json(data_path):
     except (OSError, ValueError) as exc:
         die("读取 JSON 失败 {}：{}".format(data_path, exc))
     for key in ("target_date", "data_date", "generated_at", "headline", "one_line",
-                "ladder", "results", "stocks", "calendar", "market", "reasoning",
+                "ladder", "results", "stocks", "calendar", "market", "outer_weights", "reasoning",
                 "scoring", "verify", "risks", "sources", "disclaimer"):
         if key not in data:
             die("JSON 缺少字段：" + key)
@@ -59,6 +61,10 @@ def check_json(data_path):
         die("target_date / data_date 必须是 YYYY-MM-DD")
     if data["target_date"] <= data["data_date"]:
         die("target_date 必须晚于 data_date")
+    if not re.search(r"\d{1,2}:\d{2}", str(data["generated_at"])):
+        die("generated_at 必须包含具体时间（HH:MM）")
+    if not re.search(r"盘前|盘中|盘后|早盘|尾盘|晚间|收盘|午后|午间", str(data["generated_at"])):
+        die("generated_at 必须标注时段（盘前/盘中/盘后等）")
     results = data["results"]
     for key in ("core", "secondary"):
         if not isinstance(results.get(key), list) or not results[key]:
@@ -94,6 +100,17 @@ def check_json(data_path):
         for field in ("date", "headline", "points", "implication"):
             if not block.get(field):
                 die("market.{} 缺少 {}".format(key, field))
+    weights = data["outer_weights"]
+    if not isinstance(weights, dict):
+        die("outer_weights 必须是对象：us / kr / jp / note")
+    for key in ("us", "kr", "jp"):
+        val = weights.get(key)
+        if isinstance(val, bool) or not isinstance(val, int) or val <= 0:
+            die("outer_weights.{} 必须是正整数".format(key))
+    if not (weights["us"] > weights["kr"] > weights["jp"]):
+        die("outer_weights 必须满足 美股 > 韩国 > 日本（默认 5 > 3 > 2，日本最低）")
+    if (weights["us"], weights["kr"], weights["jp"]) != (5, 3, 2) and not str(weights.get("note", "")).strip():
+        die("调整默认外盘权重 5:3:2 时必须在 outer_weights.note 写明理由")
     if not data["reasoning"]:
         die("reasoning 不能为空")
     for step in data["reasoning"]:
@@ -141,6 +158,7 @@ def main():
         die("找不到 HTML：{}".format(html_path))
     data = check_json(data_path)
     page = html_path.read_text(encoding="utf-8")
+    plain = html.unescape(page)
     errors = []
 
     def need(cond, message):
@@ -220,6 +238,14 @@ def main():
     for block in data["market"].values():
         need(str(block["date"]) in page, "外围日期未展示：" + str(block["date"]))
         need(str(block["headline"]) in page, "外围标题未展示：" + str(block["headline"]))
+    weights = data["outer_weights"]
+    need("外盘权重" in plain, "缺少外盘权重口径")
+    need("美股 {} > 韩国 {} > 日本 {}".format(weights["us"], weights["kr"], weights["jp"]) in plain,
+         "外盘权重条未按 JSON 展示：应为 美股 {us} > 韩国 {kr} > 日本 {jp}".format(**weights))
+    need("权重 {}（最高）".format(weights["us"]) in plain, "美股映射卡缺少权重徽标")
+    need("韩国 {} / 日本 {}（日本最低）".format(weights["kr"], weights["jp"]) in plain, "日韩映射卡缺少权重徽标")
+    if weights.get("note"):
+        need(str(weights["note"]) in plain, "外盘权重 note 未展示")
 
     if errors:
         for e in errors:
